@@ -360,91 +360,34 @@ def _strip_continue_prefix(s: str) -> str:
     return re.sub(r"^\[\s*tiếp\s+tục\s*\]\s*", "", (s or "").strip(), flags=re.IGNORECASE).strip()
 
 
-def mark_partial(notion, title, category, ts_short, dry, note="", next_task="", base_date=None):
-    """Upsert Task gốc sang In Progress, append note vào body thẻ Task, và tạo Task phụ [Tiếp tục] (có dedupe)."""
-    note = (note or "").strip()
-    clean_next = _strip_continue_prefix(next_task)
-    tomorrow = ((base_date or now().date()) + timedelta(days=1)).isoformat()
-    parts = []
+def mark_partial(
+    notion,
+    title,
+    category,
+    ts_short,
+    dry,
+    note="",
+    next_task="",
+    base_date=None,
+    remaining_minutes=None,
+    deadline=None,
+):
+    """Upsert Task gốc sang In Progress, append note vào body thẻ Task, và tạo Task phụ [Tiếp tục] (có dedupe & hàng đợi bù)."""
+    from makeup.subtask import create_or_update_child
 
-    if category in CAT_TASK_DS:
-        ds = CAT_TASK_DS[category]
-        row, score = find_task_row(notion, ds, title)
-        rel_col, proj_id, proj_name = resolve_project_relation(notion, ds, category, title)
-        if row:
-            rname = plain(row["properties"]["Task name"]["title"])
-            props = {"Status": {"status": {"name": "In Progress"}}}
-            linked = _apply_project_relation_if_needed(props, row, rel_col, proj_id)
-            proj_suffix = f", Project='{proj_name}'" if linked else ""
-            parts.append(f"Tasks DB '{rname}' (khớp {score:.2f}) → Status=In Progress{proj_suffix}")
-            if not dry:
-                notion.pages.update(page_id=row["id"], properties=props)
-                _record_notion_change(notion, "update", row["id"], row, props)
-                if note:
-                    append_progress_note(notion, row["id"], ts_short, note)
-        else:
-            props = {
-                "Task name": {"title": [{"type": "text", "text": {"content": title}}]},
-                "Status": {"status": {"name": "In Progress"}},
-            }
-            linked = _apply_project_relation_if_needed(props, None, rel_col, proj_id)
-            proj_suffix = f", Project='{proj_name}'" if linked else ""
-            parts.append(f"tạo mới thẻ {category} Tasks DB '{title}' → Status=In Progress{proj_suffix}")
-            if not dry:
-                created = notion.pages.create(
-                    parent={"type": "data_source_id", "data_source_id": ds},
-                    properties=props,
-                )
-                if created and created.get("id"):
-                    _record_notion_change(notion, "create", created["id"], None, props)
-                if note and created and created.get("id"):
-                    append_progress_note(notion, created["id"], ts_short, note)
-        if note:
-            parts.append(f"append vào body thẻ '[{ts_short}] Tiến độ: {note}'")
-
-        if clean_next:
-            existing, nscore = find_open_continue_task(notion, ds, clean_next)
-            s_col, s_pid, s_pname = resolve_project_relation(notion, ds, category, clean_next, title)
-            if existing:
-                old = plain(existing["properties"]["Task name"]["title"])
-                sub_props = {
-                    "Due": {"date": {"start": tomorrow}},
-                    "Priority": {"select": {"name": "High"}},
-                }
-                sub_linked = _apply_project_relation_if_needed(sub_props, existing, s_col, s_pid)
-                sub_proj_suffix = f", Project='{s_pname}'" if sub_linked else ""
-                parts.append(
-                    f"dedupe Task phụ đã có '{old}' (khớp {nscore:.2f}) → cập nhật Due={tomorrow}, Priority=High{sub_proj_suffix}"
-                )
-                if not dry:
-                    notion.pages.update(page_id=existing["id"], properties=sub_props)
-                    _record_notion_change(notion, "update", existing["id"], existing, sub_props)
-            else:
-                new_name = f"{CONTINUE_PREFIX} {clean_next}"
-                sub_props = {
-                    "Task name": {"title": [{"type": "text", "text": {"content": new_name}}]},
-                    "Status": {"status": {"name": "Not Started"}},
-                    "Due": {"date": {"start": tomorrow}},
-                    "Priority": {"select": {"name": "High"}},
-                }
-                sub_linked = _apply_project_relation_if_needed(sub_props, None, s_col, s_pid)
-                sub_proj_suffix = f", Project='{s_pname}'" if sub_linked else ""
-                parts.append(f"tạo Task phụ '{new_name}' (Not Started, Due={tomorrow}, Priority=High{sub_proj_suffix})")
-                if not dry:
-                    sub_created = notion.pages.create(
-                        parent={"type": "data_source_id", "data_source_id": ds},
-                        properties=sub_props,
-                    )
-                    if sub_created and sub_created.get("id"):
-                        _record_notion_change(notion, "create", sub_created["id"], None, sub_props)
-    else:
-        parts.append(f"ghi nhận tiến độ trên trang {category}")
-        if note:
-            parts.append(f"append '[{ts_short}] Tiến độ: {note}'")
-            if not dry:
-                append_progress_note(notion, CAT_PAGE[category], ts_short, f"{title} — {note}")
-
-    return " | ".join(parts)
+    res = create_or_update_child(
+        notion,
+        parent_title=title,
+        category=category,
+        remaining_text=next_task,
+        minutes=remaining_minutes,
+        deadline=deadline,
+        note=note,
+        ts_short=ts_short,
+        dry=dry,
+        base_date=base_date,
+    )
+    return res["summary"]
 
 
 def _strip_overdue_prefix(s: str) -> str:
@@ -465,7 +408,10 @@ def mark_overdue(notion, title, category, minutes, ts_human, dry, ts_short="", n
     note_suffix = f" + append body note '[{short_ts}] Tiến độ: {note}'" if note else ""
 
     if category in CAT_TASK_DS:
+        from makeup.subtask import get_ds_schema_props
+
         ds = CAT_TASK_DS[category]
+        schema_props = get_ds_schema_props(notion, ds)
         existing, score = find_open_overdue_task(notion, ds, clean_title)
         rel_col, proj_id, proj_name = resolve_project_relation(notion, ds, category, clean_title)
         if existing:
@@ -475,6 +421,10 @@ def mark_overdue(notion, title, category, minutes, ts_human, dry, ts_short="", n
                 "Due": {"date": {"start": today}},
                 "Priority": {"select": {"name": "High"}},
             }
+            if "Makeup status" in schema_props:
+                props["Makeup status"] = {"select": {"name": "Queued"}}
+            if "Remaining (min)" in schema_props:
+                props["Remaining (min)"] = {"number": int(minutes)}
             linked = _apply_project_relation_if_needed(props, existing, rel_col, proj_id)
             proj_suffix = f", Project='{proj_name}'" if linked else ""
             task_note = (
@@ -494,6 +444,12 @@ def mark_overdue(notion, title, category, minutes, ts_human, dry, ts_short="", n
                 "Due": {"date": {"start": today}},
                 "Priority": {"select": {"name": "High"}},
             }
+            if "Makeup status" in schema_props:
+                props["Makeup status"] = {"select": {"name": "Queued"}}
+            if "Remaining (min)" in schema_props:
+                props["Remaining (min)"] = {"number": int(minutes)}
+            if "Makeup attempts" in schema_props:
+                props["Makeup attempts"] = {"number": 0}
             linked = _apply_project_relation_if_needed(props, None, rel_col, proj_id)
             proj_suffix = f", Project='{proj_name}'" if linked else ""
             task_note = (
@@ -529,6 +485,8 @@ def main(argv=None):
     ap.add_argument("--key")
     ap.add_argument("--note", default="")
     ap.add_argument("--next-task", dest="next_task", default="")
+    ap.add_argument("--remaining-minutes", dest="remaining_minutes", type=int, default=None)
+    ap.add_argument("--deadline", default=None)
     ap.add_argument("--auto-fallback", action="store_true")
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args(argv)
@@ -543,8 +501,18 @@ def main(argv=None):
         where = complete(notion, a.title, a.category, ts_iso, ts_short, ts_human, a.dry_run, note=a.note)
         msg = f"✅ Hoàn thành '{a.title}' lúc {ts_human} → {where}"
     elif a.status == "partial":
-        where = mark_partial(notion, a.title, a.category, ts_short, a.dry_run,
-                             note=a.note, next_task=a.next_task, base_date=t.date())
+        where = mark_partial(
+            notion,
+            a.title,
+            a.category,
+            ts_short,
+            a.dry_run,
+            note=a.note,
+            next_task=a.next_task,
+            base_date=t.date(),
+            remaining_minutes=a.remaining_minutes,
+            deadline=a.deadline,
+        )
         msg = f"🔄 Xong 1 phần '{a.title}' lúc {ts_human} → {where}"
     else:
         where = mark_overdue(

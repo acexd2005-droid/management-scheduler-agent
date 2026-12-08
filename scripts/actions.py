@@ -8,6 +8,13 @@ log = common.get_logger("actions")
 PENDING_NOTE_TTL_MINUTES = 15
 
 
+def _fmt_ddmm(iso_date: str | None) -> str:
+    if not iso_date or len(iso_date) < 10:
+        return ""
+    parts = iso_date[:10].split("-")
+    return f"{parts[2]}/{parts[1]}" if len(parts) == 3 else iso_date
+
+
 def handle_status(
     event_key: str,
     action: str,
@@ -16,6 +23,8 @@ def handle_status(
     minutes: int | None = None,
     source: str = "discord",
     set_pending_note: bool = False,
+    remaining_minutes: int | None = None,
+    deadline: str | None = None,
 ) -> dict[str, Any]:
     """Xử lý trạng thái hậu kiểm (completed | partial | overdue) một cách idempotent qua state.json."""
     if action not in ("completed", "partial", "overdue") or not event_key:
@@ -69,6 +78,12 @@ def handle_status(
         is_dry,
     )
 
+    extra_kw: dict[str, Any] = {}
+    if remaining_minutes is not None:
+        extra_kw["remaining_minutes"] = int(remaining_minutes)
+    if deadline is not None:
+        extra_kw["deadline"] = str(deadline)
+
     ok = common.run_complete_task(
         title,
         category,
@@ -78,6 +93,7 @@ def handle_status(
         note=clean_note,
         next_task=clean_next,
         dry_run=is_dry,
+        **extra_kw,
     )
 
     t_now = common.now()
@@ -118,11 +134,21 @@ def handle_status(
         note_tail = f" • 📝 {clean_note}" if clean_note else ""
         msg = f"✅ Đã ghi Done lúc {ts_hm}{note_tail}"
     elif ok and action == "partial":
-        parts = [f"🔄 Đã ghi Xong 1 phần lúc {ts_hm}"]
-        if clean_note:
-            parts.append(f"📝 Đã làm: {clean_note}")
-        if clean_next:
-            parts.append(f"➡️ Còn lại: [Tiếp tục] {clean_next}")
+        if remaining_minutes is not None or deadline is not None:
+            rem_min = int(remaining_minutes if remaining_minutes is not None else default_min)
+            dl_txt = f" • hạn {_fmt_ddmm(deadline)}" if deadline else ""
+            parts = [f'🔄 Đã ghi "Xong 1 phần" • [{category}] {title}']
+            if clean_note:
+                parts.append(f"📝 Đã làm: {clean_note}")
+            if clean_next:
+                parts.append(f"➡️ Task con: [Tiếp tục] {clean_next} • {rem_min} phút{dl_txt}")
+            parts.append("📥 Đã vào hàng đợi bù (đề xuất giờ sẽ có ở bản cập nhật sau)")
+        else:
+            parts = [f"🔄 Đã ghi Xong 1 phần lúc {ts_hm}"]
+            if clean_note:
+                parts.append(f"📝 Đã làm: {clean_note}")
+            if clean_next:
+                parts.append(f"➡️ Còn lại: [Tiếp tục] {clean_next}")
         msg = "\n".join(parts)
     elif ok and action == "overdue":
         msg = f"⏳ Đã đưa vào danh sách xếp bù ({eff_minutes} phút) lúc {ts_hm}"

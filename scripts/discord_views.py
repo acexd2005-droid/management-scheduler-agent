@@ -9,6 +9,7 @@ import discord
 
 import actions
 import common
+from makeup.subtask import parse_minutes, resolve_deadline
 import store
 
 log = common.get_logger("discord_views")
@@ -191,28 +192,59 @@ class CompletedNoteModal(discord.ui.Modal, title="Xác nhận Hoàn thành"):
         await interaction.followup.send(res["message"], ephemeral=True)
 
 
-class PartialPhase1Modal(discord.ui.Modal, title="Ghi nhận Xong 1 phần"):
-    done_input = discord.ui.TextInput(
-        label="Đã làm được",
-        style=discord.TextStyle.paragraph,
-        placeholder="Ví dụ: Đã đọc xong lý thuyết mục 4.1–4.3",
-        required=False,
-        max_length=500,
-    )
-    remaining_input = discord.ui.TextInput(
-        label="Phần còn lại",
-        style=discord.TextStyle.short,
-        placeholder="Ví dụ: Làm bài tập 4.4–4.6",
-        required=False,
-        max_length=200,
-    )
+class RetryPartialModalView(discord.ui.View):
+    """Nút 'Nhập lại' giữ nguyên dữ liệu cũ khi người dùng gõ sai ô trong Modal Xong 1 phần."""
 
+    def __init__(
+        self,
+        short_id: str,
+        orig_message: Any,
+        owner_id: int | None,
+        db_path: Path | str | None,
+        done_val: str,
+        rem_val: str,
+        min_val: str,
+        dl_val: str,
+    ):
+        super().__init__(timeout=300)
+        self.short_id = short_id
+        self.orig_message = orig_message
+        self.owner_id = owner_id
+        self.db_path = db_path
+        self.done_val = done_val
+        self.rem_val = rem_val
+        self.min_val = min_val
+        self.dl_val = dl_val
+
+    @discord.ui.button(label="Nhập lại", emoji="🔄", style=discord.ButtonStyle.primary)
+    async def retry_btn(self, interaction: discord.Interaction, _button: discord.ui.Button) -> None:
+        if not await ensure_owner(interaction, owner_id=self.owner_id):
+            return
+        modal = PartialSubtaskModal(
+            short_id=self.short_id,
+            orig_message=self.orig_message,
+            owner_id=self.owner_id,
+            db_path=self.db_path,
+            done_default=self.done_val,
+            remaining_default=self.rem_val,
+            minutes_default=self.min_val,
+            deadline_default=self.dl_val,
+        )
+        await interaction.response.send_modal(modal)
+
+
+class PartialSubtaskModal(discord.ui.Modal, title="Ghi nhận Xong 1 phần & Xếp bù"):
     def __init__(
         self,
         short_id: str,
         orig_message: Any = None,
         owner_id: int | None = None,
         db_path: Path | str | None = None,
+        default_minutes: int = 60,
+        done_default: str | None = None,
+        remaining_default: str | None = None,
+        minutes_default: str | None = None,
+        deadline_default: str | None = None,
     ):
         super().__init__(timeout=300)
         self.short_id = short_id
@@ -220,15 +252,97 @@ class PartialPhase1Modal(discord.ui.Modal, title="Ghi nhận Xong 1 phần"):
         self.owner_id = owner_id
         self.db_path = db_path
 
+        clamped_min = max(10, min(480, int(default_minutes or 60)))
+        eff_min_default = minutes_default if minutes_default is not None else str(clamped_min)
+
+        self.done_input = discord.ui.TextInput(
+            label="Đã làm được",
+            style=discord.TextStyle.paragraph,
+            placeholder="Ví dụ: lý thuyết 4.1–4.3 (không bắt buộc, <=500 ký tự)",
+            default=done_default,
+            required=False,
+            max_length=500,
+        )
+        self.remaining_input = discord.ui.TextInput(
+            label="Phần còn lại cần làm",
+            style=discord.TextStyle.short,
+            placeholder="Ví dụ: Bài tập 4.4–4.6 (bắt buộc, 3–200 ký tự)",
+            default=remaining_default,
+            required=True,
+            min_length=3,
+            max_length=200,
+        )
+        self.minutes_input = discord.ui.TextInput(
+            label="Thời lượng ước tính (phút)",
+            style=discord.TextStyle.short,
+            placeholder="10–480 (hỗ trợ 60, 1h, 1h30, 90p, 90')",
+            default=eff_min_default,
+            required=True,
+            max_length=20,
+        )
+        self.deadline_input = discord.ui.TextInput(
+            label="Hạn chót (không bắt buộc)",
+            style=discord.TextStyle.short,
+            placeholder="dd/mm (để trống = lấy ngày thi hoặc +2 ngày)",
+            default=deadline_default,
+            required=False,
+            max_length=20,
+        )
+        self.add_item(self.done_input)
+        self.add_item(self.remaining_input)
+        self.add_item(self.minutes_input)
+        self.add_item(self.deadline_input)
+
     async def on_submit(self, interaction: discord.Interaction) -> None:
         if not await ensure_owner(interaction, owner_id=self.owner_id):
             return
-        await interaction.response.defer(ephemeral=True)
 
         comp = store.get_component(self.short_id, db_path=self.db_path)
         if not comp:
-            await interaction.followup.send("Không tìm thấy thông tin công việc.", ephemeral=True)
+            await _reply_ephemeral(interaction, "Không tìm thấy thông tin công việc.")
             return
+
+        done_raw = (self.done_input.value or "").strip()
+        rem_raw = (self.remaining_input.value or "").strip()
+        min_raw = (self.minutes_input.value or "").strip()
+        dl_raw = (self.deadline_input.value or "").strip()
+        parent_title = str(comp["ref"].get("title") or "")
+
+        errors: list[str] = []
+        if len(done_raw) > 500:
+            errors.append("• Ô **Đã làm được** không được vượt quá 500 ký tự.")
+        if not (3 <= len(rem_raw) <= 200):
+            errors.append("• Ô **Phần còn lại cần làm** bắt buộc từ 3–200 ký tự.")
+
+        parsed_mins: int | None = None
+        try:
+            parsed_mins = parse_minutes(min_raw)
+        except ValueError as exc:
+            errors.append(f"• Ô **Thời lượng ước tính (phút)** không hợp lệ: {exc}")
+
+        deadline_iso: str | None = None
+        try:
+            deadline_iso = resolve_deadline(dl_raw, parent_title, rem_raw)
+        except ValueError as exc:
+            errors.append(f"• Ô **Hạn chót** không hợp lệ: {exc}")
+
+        if errors:
+            retry_view = RetryPartialModalView(
+                short_id=self.short_id,
+                orig_message=self.orig_message,
+                owner_id=self.owner_id,
+                db_path=self.db_path,
+                done_val=done_raw,
+                rem_val=rem_raw,
+                min_val=min_raw,
+                dl_val=dl_raw,
+            )
+            err_body = "⚠️ Dữ liệu nhập chưa hợp lệ:\n" + "\n".join(errors) + "\n\nBấm **Nhập lại** để chỉnh sửa:"
+            await interaction.response.send_message(err_body, view=retry_view, ephemeral=True)
+            return
+
+        await interaction.response.defer(ephemeral=True)
+
         ev_key = str(comp["ref"].get("event_key") or "")
         st = common.load_state()
         if common.is_event_resolved(st, ev_key) or not store.consume_component(self.short_id, db_path=self.db_path):
@@ -236,15 +350,15 @@ class PartialPhase1Modal(discord.ui.Modal, title="Ghi nhận Xong 1 phần"):
             await interaction.followup.send(f"Việc này đã được xử lý ({cur_st})", ephemeral=True)
             return
 
-        done_val = (self.done_input.value or "").strip() or None
-        rem_val = (self.remaining_input.value or "").strip() or None
         res = await asyncio.to_thread(
             actions.handle_status,
             ev_key,
             "partial",
-            note=done_val,
-            next_task=rem_val,
+            note=done_raw or None,
+            next_task=rem_raw,
             source="discord",
+            remaining_minutes=parsed_mins,
+            deadline=deadline_iso,
         )
         await _finalize_ask_message(self.orig_message, self.short_id, res["message"], ok=bool(res["ok"]))
         await interaction.followup.send(res["message"], ephemeral=True)
@@ -284,11 +398,13 @@ async def process_ask_click(
         return "modal_completed"
 
     if action == "partial":
-        modal = PartialPhase1Modal(
+        def_min = int(comp["ref"].get("minutes") or common.CONFIG["eod"]["default_makeup_minutes"])
+        modal = PartialSubtaskModal(
             short_id=short_id,
             orig_message=interaction.message,
             owner_id=owner_id,
             db_path=db_path,
+            default_minutes=def_min,
         )
         await interaction.response.send_modal(modal)
         return "modal_partial"

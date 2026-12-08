@@ -1,6 +1,11 @@
-# Project Memory — Management Scheduler Agent (v2-dev Phase 1 — Cập nhật: 08/12/2026 13:47)
+# Project Memory — Management Scheduler Agent (v2-dev Phase 2 — Cập nhật: 08/12/2026 14:00)
 
-## 1. Trạng thái hệ thống hiện tại (v2-dev Phase 1 Code Done • Chờ Live Test điện thoại • `channels.primary = "ntfy"`)
+## 1. Trạng thái hệ thống hiện tại (v2-dev Phase 2 Code Done • Chờ Live Test & Duyệt Migrate Schema • `channels.primary = "ntfy"`)
+- **v2 Phase 2 — "Xong 1 phần" → Modal 4 ô → Task con Notion & Hàng đợi Bù (code & mock tests hoàn tất 08/12/2026 14:00, tag `v2-phase-2-done`, trạng thái live test / migrate schema thật: *chờ người dùng*):**
+  - `scripts/migrate_notion_schema.py`: Thêm 6 cột v2 (`Parent`, `Remaining (min)`, `Makeup status`, `Makeup attempts`, `Makeup slot`, `GCal event ID`) vào `School_Tasks` & `Workspace_Tasks` — idempotent, chỉ thêm cột, lưu backup `backups/notion_schema_<ts>.json` và `changes.jsonl`. Đã chạy `--dry-run` thành công (xác nhận cả 2 DB sẽ thêm đúng 6 cột, chưa ghi thật lên Notion theo D7).
+  - `scripts/makeup/subtask.py` & `scripts/complete_task.py`: `parse_minutes()` (`10–480`, hỗ trợ `1h`, `1h30`, `90p`, `90'`), `resolve_deadline()` (`dd/mm`, `EXAM_DATES`, hoặc `+2 ngày`), `create_or_update_child()` giới hạn độ sâu 1 tầng (`Parent` trỏ về gốc đầu tiên), không mở lại task `Done`/`Skipped`, kế thừa `Project`, schema-aware an toàn cả trước và sau khi migrate Notion, thêm `--remaining-minutes` & `--deadline`.
+  - `scripts/discord_views.py` & `docs/LIVE_TEST_phase2.md`: Modal `PartialSubtaskModal` 4 ô có kiểm tra lỗi + nút `"🔄 Nhập lại"` giữ sẵn dữ liệu cũ + phản hồi chuẩn SPEC 2.D.
+  - `tests/test_phase2_subtask_modal.py`: 12 unit test mới → tổng **61/61 PASS** (`SHA-256: 25e6ff7f597ab048c8def82a0ef6286f16fac632ab5ef5534a7da3f95e9e4d08`).
 - **v2 Phase 1 — Discord Bot + Nút Hậu kiểm `[P1]` (code & mock tests hoàn tất 08/12/2026 13:47, tag `v2-phase-1-done`, trạng thái live test: *chờ người dùng*):**
   - `scripts/actions.py` & `scripts/ntfy_listener.py`: Tách lớp nghiệp vụ hậu kiểm dùng chung `actions.handle_status()` cho `completed` / `partial` / `overdue` (idempotent qua `state.json`); refactor `ntfy_listener.py` dùng chung `actions.handle_status()` mà giữ nguyên 100% luồng `pending_note` 15 phút.
   - `scripts/discord_views.py`: Embed `#nhắc-lịch` & `#hậu-kiểm`, persistent `AskDynamicButton` (`ask:<action>:<short_id>`), bảo vệ `DISCORD_OWNER_ID`, `consume_component` nguyên tử, khóa 3 nút sau khi bấm, Modal ghi chú `Đã xong` và Modal 2 ô `Xong 1 phần`.
@@ -77,7 +82,7 @@
 ## 4. Roadmap tiếp theo (SPEC v2 Discord)
 1. **Phase 0 (Hoàn tất — `v2-phase-0-done`):** SQLite store, lớp Channel (`ntfy` + `discord_outbox`), `config.json`, `rollback.sh`, `undo_changes.py`, `precommit_check.sh`.
 2. **Phase 1 (Code & Mock Tests PASS — `v2-phase-1-done`, chờ Live Test điện thoại):** Discord bot (`discord.py` 2.x), persistent views 3 nút hậu kiểm `[P1]`, `scripts/actions.py`, `launchd/com.huyhoang.discordbot.plist`, `docs/SETUP_DISCORD.md` & `docs/LIVE_TEST_phase1.md`.
-3. **Phase 2 (Đang triển khai tiếp):** Modal "Xong 1 phần" 4 ô (`parse_minutes`), `migrate_notion_schema.py` (`--dry-run`), tạo task con có cấu trúc (`scripts/makeup/subtask.py`).
-4. **Phase 3:** Bộ máy xếp bù (`scoring.py`, `slots.py`) + ghi/xóa sự kiện `[Bù]` Google Calendar sau khi bấm xác nhận + `cleanup_makeup_events.py`.
+3. **Phase 2 (Code & Mock Tests PASS — `v2-phase-2-done`, chờ duyệt migrate schema & Live Test):** Modal "Xong 1 phần" 4 ô (`parse_minutes`), `migrate_notion_schema.py` (`--dry-run`), tạo task con có cấu trúc (`scripts/makeup/subtask.py`).
+4. **Phase 3 (Đang triển khai tiếp):** Bộ máy xếp bù (`scoring.py`, `slots.py`) + ghi/xóa sự kiện `[Bù]` Google Calendar sau khi bấm xác nhận + `cleanup_makeup_events.py`.
 5. **Phase 4:** Chốt sổ `22:45` tương tác theo thread ngày trên Discord (`#chốt-sổ`).
 6. **Phase 5:** Lớp LLM hội thoại tiếng Việt tự nhiên ở `#trợ-lý` (luôn có nút xác nhận trước khi ghi).
