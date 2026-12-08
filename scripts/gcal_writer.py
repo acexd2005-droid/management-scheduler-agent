@@ -76,7 +76,8 @@ def is_slot_free(
     )
     cal_map = (fb or {}).get("calendars") or {}
     for cdata in cal_map.values():
-        for span in (cdata or {}).get("busy") or []:
+        spans = cdata if isinstance(cdata, list) else ((cdata or {}).get("busy") or [])
+        for span in spans:
             bs = _parse_dt(span["start"])
             be = _parse_dt(span["end"])
             if bs < end and be > start:

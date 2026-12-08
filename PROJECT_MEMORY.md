@@ -1,6 +1,10 @@
-# Project Memory — Management Scheduler Agent (v2-dev Phase 3 — Cập nhật: 08/12/2026 16:08)
+# Project Memory — Management Scheduler Agent (v2-dev Phase 4 — Cập nhật: 08/12/2026 16:15)
 
-## 1. Trạng thái hệ thống hiện tại (v2-dev Phase 3 Code Done • Chờ Live Test / OAuth GCal • `channels.primary = "ntfy"`)
+## 1. Trạng thái hệ thống hiện tại (v2-dev Phase 4 Code Done • Chờ Live Test • `channels.primary = "ntfy"`)
+- **v2 Phase 4 — Chốt sổ `22:45` Tương tác theo Thread trên Discord `#chốt-sổ` (code & mock tests hoàn tất 08/12/2026 16:15, tag `v2-phase-4-done`, trạng thái live test: *chờ người dùng*):**
+  - `scripts/eod_reconcile.py`: Tách `collect_eod_data() -> EodData`, `render_markdown()` (khớp 100% v1.4, giữ báo cáo Markdown trong `logs/`) và `to_discord_messages()`.
+  - `scripts/eod_discord.py` & `scripts/store.py` (schema v3 `eod_threads`): Mỗi ngày tạo đúng 1 thread `"Chốt sổ dd/mm"` (chạy `--force` hai lần tái sử dụng thread cũ); nút `"Chốt tất cả gợi ý"` xác nhận 2 bước (`eod:all` chỉ preview, `eod:confirm` mới tạo sự kiện và bỏ qua khung vừa hết trống); Tầng 2 kèm Select Menu xin đề xuất 1 việc; hỗ trợ `format_morning_digest()` (`morning_digest.enabled=false` mặc định).
+  - `tests/test_phase4_interactive_eod.py`: 12 unit test mới → tổng **85/85 PASS** (`SHA-256: 7a8da95cc9e0c8b6c17170a9c37a38e223a076eb0d9d85c1085c3c18e2c7fbbc`).
 - **v2 Phase 3 — Bộ máy Xếp bù + Ghi Google Calendar `[Bù]` Khép kín (code & mock tests hoàn tất 08/12/2026 16:08, tag `v2-phase-3-done`, trạng thái live test: *chờ người dùng*):**
   - `scripts/makeup/scoring.py`: Hàm thuần tính điểm ưu tiên (`exam_urgency`, `priority`, `overdue_days`, `length_penalty`), giữ phân tầng Tầng 1 / Tầng 2, sắp xếp ổn định.
   - `scripts/makeup/slots.py`: Tách `busy_intervals` / `free_slots` dùng chung với `eod_reconcile.py`, `propose()` tránh `fixed_blocks` + buffer 10p, chia khối khi `> 90p`, chống tranh chấp khung `Proposed` của task khác (bảng SQLite `proposals` schema v2).
@@ -90,5 +94,5 @@
 2. **Phase 1 (Code & Mock Tests PASS — `v2-phase-1-done`, chờ Live Test điện thoại):** Discord bot (`discord.py` 2.x), persistent views 3 nút hậu kiểm `[P1]`, `scripts/actions.py`, `launchd/com.huyhoang.discordbot.plist`, `docs/SETUP_DISCORD.md` & `docs/LIVE_TEST_phase1.md`.
 3. **Phase 2 (Code & Mock Tests PASS — `v2-phase-2-done`, chờ duyệt migrate schema & Live Test):** Modal "Xong 1 phần" 4 ô (`parse_minutes`), `migrate_notion_schema.py` (`--dry-run`), tạo task con có cấu trúc (`scripts/makeup/subtask.py`).
 4. **Phase 3 (Code & Mock Tests PASS — `v2-phase-3-done`, chờ OAuth GCal & Live Test):** Bộ máy xếp bù (`scoring.py`, `slots.py`) + ghi/xóa sự kiện `[Bù]` Google Calendar sau khi bấm xác nhận + `cleanup_makeup_events.py`.
-5. **Phase 4 (Đang triển khai tiếp):** Chốt sổ `22:45` tương tác theo thread ngày trên Discord (`#chốt-sổ`).
-6. **Phase 5:** Lớp LLM hội thoại tiếng Việt tự nhiên ở `#trợ-lý` (luôn có nút xác nhận trước khi ghi).
+5. **Phase 4 (Code & Mock Tests PASS — `v2-phase-4-done`, chờ Live Test):** Chốt sổ `22:45` tương tác theo thread ngày trên Discord (`#chốt-sổ`).
+6. **Phase 5 (Đang triển khai tiếp):** Lớp LLM hội thoại tiếng Việt tự nhiên ở `#trợ-lý` (luôn có nút xác nhận trước khi ghi, `llm.enabled=false` mặc định chờ người dùng duyệt theo D4/D5).
