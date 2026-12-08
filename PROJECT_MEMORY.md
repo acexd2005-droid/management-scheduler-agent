@@ -1,6 +1,13 @@
-# Project Memory — Management Scheduler Agent (v1.4 — Cập nhật: 07/12/2026 10:16)
+# Project Memory — Management Scheduler Agent (v2-dev Phase 0 — Cập nhật: 08/12/2026 13:37)
 
-## 1. Trạng thái hệ thống hiện tại (Release v1.4 — Production Ready)
+## 1. Trạng thái hệ thống hiện tại (v2-dev Phase 0 Done • Production kênh chính vẫn giữ `ntfy`)
+- **v2 Phase 0 — Nền móng SQLite Store, Lớp Channel & Cơ chế Rollback (hoàn tất 08/12/2026 13:37, tag `v2-phase-0-done`):**
+  - Mốc khôi phục toàn cục: tag `v1.4-baseline` (`f87bba5`), sao lưu cục bộ tại `backups/20261208-131200/` (`chmod 700`).
+  - `scripts/store.py`: SQLite `data/agent.db` (WAL, `schema_version`), bảng `outbox` (dedupe theo `dedupe_key`), `heartbeat`, `component_map` (`consume_component` nguyên tử đa luồng).
+  - `scripts/channels/*`: `OutMessage`/`Button`/`MsgKind`, `ntfy_channel.py` (tương thích 100% v1.4), `discord_outbox.py`, `channels.dispatch()` tự động fallback về `ntfy` khi `discord_bot` quá hạn heartbeat (`180s`). Giữ `channels.primary = "ntfy"`.
+  - `scripts/reminder_daemon.py`, `scripts/eod_reconcile.py`, `scripts/run_scheduler.py`: chuyển sang `channels.dispatch()`, hỗ trợ `channels.mac_dialog` và `run_scheduler.py --dry-run`.
+  - An toàn & Rollback: `scripts/precommit_check.sh` (cài làm `.git/hooks/pre-commit`), `scripts/rollback.sh` (hỗ trợ `--dry-run` và đường dẫn có dấu cách cuối), `scripts/changes_log.py` + `scripts/undo_changes.py` (ghi và hoàn tác thay đổi Notion thật qua `logs/changes.jsonl`).
+  - `tests/test_phase0_foundation.py`: 12 unit test mới + 25 unit test v1.4 = **37/37 PASS** (`SHA-256: 2a06032561816fd1bfa3b2d76c83580c77ea4ad3a9823eab8a52b59e75736233`).
 - **Bản nâng cấp Lượt 4 (Cửa sổ trượt Sliding Window `<= 5 ngày` trước ngày thi trong `eod_reconcile.py`, hoàn tất 07/12/2026 10:16):**
   - `config.json`: Khai báo bảng mốc ngày thi `EXAM_DATES` (`SKD1108: 2026-12-08`, `INT14135`/`Blockchain: 2026-12-10`, `ATBMHTTT: 2026-12-21`, `QLDL Tài chính: 2026-12-25`, `QTRR: 2026-12-28`), cấu hình `eod.sliding_window_days = 5` và `eod.ignore_keywords` (`Nghỉ phép`, `Nghỉ lễ`, `Tạm nghỉ`).
   - `scripts/eod_reconcile.py`:
@@ -61,7 +68,10 @@
   1. Theo dõi báo cáo đối soát cuối ngày tự động lúc `22:45` trên điện thoại (`ntfy`) và `logs/eod_report_<YYYY-MM-DD>.md`.
   2. Sử dụng lệnh chat nhanh với Agent: `"xong [tên việc]"` hoặc `"check-in cuối ngày"` (theo `GEMINI.md`).
 
-## 4. Roadmap tiếp theo (v2.1)
-1. *(Đã hoàn thành ở v1.2)* Popup 3 nút & luồng Take Note tiến độ + tự động sinh Task phụ `[Tiếp tục]` trên cả macOS và `ntfy`.
-2. **Xác nhận 1-chạm để ghi lịch bù lên Google Calendar:**
-   - Từ danh sách khung giờ bù gợi ý lúc `22:45`, cho phép bấm xác nhận để tự động tạo sự kiện `[Bù]` lên Google Calendar (vẫn giữ nguyên tắc chỉ ghi lịch sau khi người dùng xác nhận).
+## 4. Roadmap tiếp theo (SPEC v2 Discord)
+1. **Phase 0 (Hoàn tất — `v2-phase-0-done`):** SQLite store, lớp Channel (`ntfy` + `discord_outbox`), `config.json`, `rollback.sh`, `undo_changes.py`, `precommit_check.sh`.
+2. **Phase 1 (Đang triển khai tiếp):** Discord bot (`discord.py` 2.x), persistent views 3 nút hậu kiểm `[P1]`, lớp nghiệp vụ chung `scripts/actions.py`, mẫu `launchd/com.huyhoang.discordbot.plist`, `docs/SETUP_DISCORD.md` & `docs/LIVE_TEST_phase1.md`.
+3. **Phase 2:** Modal "Xong 1 phần" 4 ô, `migrate_notion_schema.py` (`--dry-run`), tạo task con có cấu trúc (`scripts/makeup/subtask.py`).
+4. **Phase 3:** Bộ máy xếp bù (`scoring.py`, `slots.py`) + ghi/xóa sự kiện `[Bù]` Google Calendar sau khi bấm xác nhận + `cleanup_makeup_events.py`.
+5. **Phase 4:** Chốt sổ `22:45` tương tác theo thread ngày trên Discord (`#chốt-sổ`).
+6. **Phase 5:** Lớp LLM hội thoại tiếng Việt tự nhiên ở `#trợ-lý` (luôn có nút xác nhận trước khi ghi).

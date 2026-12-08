@@ -1,0 +1,10 @@
+# Locked Test Checksums (SHA-256)
+
+Mọi file test dưới đây đã được khóa theo quy trình `strict-subtask-testing`. Tuyệt đối không chỉnh sửa sau khi khóa nếu chưa có phê duyệt rõ ràng từ người dùng (D11).
+
+| Phase | Test File | SHA-256 | Ghi chú / Trạng thái |
+| :--- | :--- | :--- | :--- |
+| v1.4 (Baseline) | `tests/test_notion_upsert_and_eod.py` | `5a2196008a8a1f230d28baffeb963c89111fde17256143547675642776a854d9` | Khóa gốc v1.4 (giữ nguyên) |
+| v1.4 (Baseline) | `tests/test_eod_sliding_window.py` | `076bbe1b63a726cdfc2555dedd64281edb2b96f3cb4232fa3451fb1239920b47` | Khóa gốc v1.4 (giữ nguyên) |
+| Phase 0 (bản khóa đầu) | `tests/test_phase0_foundation.py` | `c515630526977f04f7153099290aa5b345b27be8d0d032c9dd425f5886a47874` | Lưu lịch sử — lỗi `git reset HEAD` trên repo tạm chưa có commit (dòng 473) & chuỗi `ntn_` liền mạch (dòng 467) |
+| Phase 0 (đã duyệt D11) | `tests/test_phase0_foundation.py` | `2a06032561816fd1bfa3b2d76c83580c77ea4ad3a9823eab8a52b59e75736233` | Hiệu lực hiện hành — người dùng duyệt lúc `2026-12-08 13:35:44 +07:00` để sửa đúng dòng 467 & 473, giữ nguyên 100% assertion |
