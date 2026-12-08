@@ -103,7 +103,10 @@ Management scheduler Agent /
 │   ├── store.py                 # SQLite store (data/agent.db: outbox, heartbeat, component_map)
 │   ├── actions.py               # Lớp nghiệp vụ hậu kiểm dùng chung (Discord / ntfy / Mac)
 │   ├── discord_bot.py           # Daemon Discord Bot (outbox loop 5s, heartbeat 30s, --dry-run)
-│   ├── discord_views.py         # Persistent Dynamic Button & Modal hậu kiểm [P1]
+│   ├── discord_views.py         # Persistent Dynamic Button & Modal hậu kiểm [P1] (4 ô Xong 1 phần)
+│   ├── migrate_notion_schema.py # Migration idempotent thêm 6 cột v2 vào Tasks DB (--dry-run)
+│   ├── makeup/
+│   │   └── subtask.py           # parse_minutes, resolve_deadline & tạo task con [Tiếp tục] có cấu trúc
 │   ├── channels/                # Bộ điều phối kênh (discord_outbox + fallback/mirror ntfy)
 │   ├── rollback.sh              # Công cụ rollback toàn cục về tag + khôi phục plist/config
 │   ├── undo_changes.py          # Hoàn tác thay đổi Notion từ logs/changes.jsonl (--since)
