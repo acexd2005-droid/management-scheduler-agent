@@ -107,5 +107,13 @@
   "morning_digest": {
     "enabled": false,
     "time": "07:45"
+  },
+  "llm": {
+    "enabled": false,
+    "provider": "gemini",
+    "model": "gemini-2.5-flash",
+    "max_calls_per_day": 200,
+    "timeout_seconds": 20,
+    "min_confidence": 0.6
   }
 }

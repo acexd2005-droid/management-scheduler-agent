@@ -17,6 +17,7 @@ from channels.base import OutMessage  # noqa: E402
 import common  # noqa: E402
 import discord_views  # noqa: E402
 import eod_discord  # noqa: E402
+from llm import assistant as llm_assistant  # noqa: E402
 import store  # noqa: E402
 
 log = common.get_logger("discord_bot")
@@ -31,6 +32,26 @@ def create_bot_intents(config: dict[str, Any] | None = None) -> discord.Intents:
     intents.messages = True
     intents.message_content = bool((cfg.get("llm") or {}).get("enabled", False))
     return intents
+
+
+def should_handle_assistant_message(
+    message: Any,
+    config: dict[str, Any] | None = None,
+    owner_id: int | None = None,
+) -> bool:
+    """Bot CHỈ đọc tin nhắn ở kênh #trợ-lý, từ đúng DISCORD_OWNER_ID, khi llm.enabled=true."""
+    cfg = config if config is not None else common.CONFIG
+    if not bool((cfg.get("llm") or {}).get("enabled", False)):
+        return False
+    author = getattr(message, "author", None)
+    if author is None or getattr(author, "bot", False):
+        return False
+    target_owner = discord_views.get_owner_id(owner_id)
+    if target_owner is None or getattr(author, "id", None) != target_owner:
+        return False
+    expected_ch = str(((cfg.get("discord") or {}).get("channel_names") or {}).get("assistant") or "trợ-lý")
+    ch_name = str(getattr(getattr(message, "channel", None), "name", "") or "")
+    return ch_name == expected_ch
 
 
 def resolve_guild_channels(
@@ -126,6 +147,7 @@ class SchedulerDiscordBot(commands.Bot):
             discord_views.EscalationDynamicButton,
             eod_discord.EodAllDynamicButton,
             eod_discord.EodConfirmDynamicButton,
+            llm_assistant.LlmDecisionDynamicButton,
         )
         self._register_slash_commands()
         self.heartbeat_loop.start()
@@ -184,6 +206,36 @@ class SchedulerDiscordBot(commands.Bot):
             getattr(self.user, "name", "unknown"),
             sorted(cmap.keys()),
         )
+
+    async def on_message(self, message: discord.Message) -> None:
+        if not should_handle_assistant_message(message, self.cfg):
+            return
+        text = (message.content or "").strip()
+        if not text:
+            return
+        from datetime import timedelta as _td
+        import eod_reconcile as eod
+        from makeup import slots as mk_slots
+
+        t_cur = common.now()
+        st = common.load_state()
+        open_tasks, _ = await asyncio.to_thread(eod.load_eod_overdue_items, t_cur.date().isoformat(), st)
+        busy, _ = await asyncio.to_thread(mk_slots.busy_intervals, t_cur, t_cur + _td(hours=48), None)
+        plan = await asyncio.to_thread(
+            llm_assistant.plan_assistant_turn,
+            text,
+            open_tasks,
+            t_cur,
+            None,
+            busy,
+            self.db_path,
+            self.cfg,
+        )
+        if plan["mode"] == "confirm_proposal":
+            view = llm_assistant.build_llm_confirm_view(plan["short_id"])
+            await message.reply(plan["message"], view=view)
+        else:
+            await message.reply(plan["message"])
 
     @tasks.loop(seconds=30.0)
     async def heartbeat_loop(self) -> None:

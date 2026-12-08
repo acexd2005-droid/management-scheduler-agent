@@ -114,6 +114,11 @@ Management scheduler Agent /
 │   │   ├── scoring.py           # Điểm ưu tiên hàng đợi bù (exam_urgency, priority, overdue, length)
 │   │   ├── slots.py             # Tìm khoảng trống & chia khối đề xuất khung giờ bù
 │   │   └── engine.py            # Đặt lịch [Bù] có rollback, hủy lịch, khép vòng hậu kiểm & escalation >=3 lần
+│   ├── llm/
+│   │   ├── prompts.py           # Prompt few-shot & lọc tối thiểu hóa dữ liệu (<=30 task, ẩn ID/token/body)
+│   │   ├── schema.py            # Kiểm tra JSON đầu ra của LLM bằng Pydantic
+│   │   ├── client.py            # Client Gemini / Anthropic REST API (timeout 20s)
+│   │   └── assistant.py         # Hội thoại tiếng Việt ở #trợ-lý (luôn yêu cầu bấm xác nhận trước khi ghi)
 │   ├── channels/                # Bộ điều phối kênh (discord_outbox + fallback/mirror ntfy)
 │   ├── rollback.sh              # Công cụ rollback toàn cục về tag + khôi phục plist/config
 │   ├── undo_changes.py          # Hoàn tác thay đổi Notion từ logs/changes.jsonl (--since)

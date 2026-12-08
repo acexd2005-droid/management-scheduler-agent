@@ -1,6 +1,10 @@
-# Project Memory — Management Scheduler Agent (v2-dev Phase 4 — Cập nhật: 08/12/2026 16:15)
+# Project Memory — Management Scheduler Agent (v2-dev Phase 0–5 Complete — Cập nhật: 08/12/2026 16:22)
 
-## 1. Trạng thái hệ thống hiện tại (v2-dev Phase 4 Code Done • Chờ Live Test • `channels.primary = "ntfy"`)
+## 1. Trạng thái hệ thống hiện tại (v2-dev Phase 0 → Phase 5 Code & Mock Tests 100% PASS • `channels.primary = "ntfy"`, `llm.enabled = false`)
+- **v2 Phase 5 — Lớp LLM Trò chuyện tiếng Việt tự nhiên ở `#trợ-lý` (code & mock tests hoàn tất 08/12/2026 16:22, tag `v2-phase-5-done`, trạng thái live test / duyệt bật LLM: *chờ người dùng*):**
+  - `scripts/llm/prompts.py`, `schema.py`, `client.py`, `assistant.py` & `store.py` (schema v4 `llm_usage`): Validate JSON bằng `pydantic`, tối thiểu hóa dữ liệu gửi đi (`<= 30` task mở chỉ gồm `{title, category, due, remaining_minutes}`, loại bỏ 100% ID Notion, token, body task), giới hạn `max_calls_per_day = 200`, timeout `20s`.
+  - Cam kết an toàn: LLM không bao giờ tự ghi; mọi thao tác ghi đều tạo bản xem trước kèm 3 nút `llm:ok` (`✅ Đúng, làm đi` gọi lại đúng hàm nghiệp vụ Phase 1–3), `llm:edit` (`✏️ Sửa` mở Modal 4 ô điền sẵn), `llm:no` (`❌ Hủy`). Mặc định giữ `llm.enabled = false` và `message_content = False` cho tới khi người dùng duyệt (D4/D5).
+  - `tests/test_phase5_llm_assistant.py`: 12 unit test mới (gồm bộ **22 câu mẫu tiếng Việt**) → tổng **97/97 PASS** (`SHA-256: bafa0abc849222d58e093ea79e46563a07807f3fb4b0d50dbd8d828ac5084530`).
 - **v2 Phase 4 — Chốt sổ `22:45` Tương tác theo Thread trên Discord `#chốt-sổ` (code & mock tests hoàn tất 08/12/2026 16:15, tag `v2-phase-4-done`, trạng thái live test: *chờ người dùng*):**
   - `scripts/eod_reconcile.py`: Tách `collect_eod_data() -> EodData`, `render_markdown()` (khớp 100% v1.4, giữ báo cáo Markdown trong `logs/`) và `to_discord_messages()`.
   - `scripts/eod_discord.py` & `scripts/store.py` (schema v3 `eod_threads`): Mỗi ngày tạo đúng 1 thread `"Chốt sổ dd/mm"` (chạy `--force` hai lần tái sử dụng thread cũ); nút `"Chốt tất cả gợi ý"` xác nhận 2 bước (`eod:all` chỉ preview, `eod:confirm` mới tạo sự kiện và bỏ qua khung vừa hết trống); Tầng 2 kèm Select Menu xin đề xuất 1 việc; hỗ trợ `format_morning_digest()` (`morning_digest.enabled=false` mặc định).
@@ -95,4 +99,6 @@
 3. **Phase 2 (Code & Mock Tests PASS — `v2-phase-2-done`, chờ duyệt migrate schema & Live Test):** Modal "Xong 1 phần" 4 ô (`parse_minutes`), `migrate_notion_schema.py` (`--dry-run`), tạo task con có cấu trúc (`scripts/makeup/subtask.py`).
 4. **Phase 3 (Code & Mock Tests PASS — `v2-phase-3-done`, chờ OAuth GCal & Live Test):** Bộ máy xếp bù (`scoring.py`, `slots.py`) + ghi/xóa sự kiện `[Bù]` Google Calendar sau khi bấm xác nhận + `cleanup_makeup_events.py`.
 5. **Phase 4 (Code & Mock Tests PASS — `v2-phase-4-done`, chờ Live Test):** Chốt sổ `22:45` tương tác theo thread ngày trên Discord (`#chốt-sổ`).
-6. **Phase 5 (Đang triển khai tiếp):** Lớp LLM hội thoại tiếng Việt tự nhiên ở `#trợ-lý` (luôn có nút xác nhận trước khi ghi, `llm.enabled=false` mặc định chờ người dùng duyệt theo D4/D5).
+6. **Phase 5 (Code & Mock Tests PASS — `v2-phase-5-done`, chờ duyệt D4/D5 & Live Test):** Lớp LLM hội thoại tiếng Việt tự nhiên ở `#trợ-lý` (luôn có nút xác nhận trước khi ghi, `llm.enabled=false` mặc định).
+7. **Bước tiếp theo (Chờ người dùng thực hiện & xác nhận):**
+   - Thiết lập Discord Bot & nạp `com.huyhoang.discordbot.plist` (`docs/SETUP_DISCORD.md`), chạy `migrate_notion_schema.py`, chạy OAuth `gcal_auth.py` (`docs/SETUP_GOOGLE.md`), kiểm thử trên điện thoại theo `docs/LIVE_TEST_phase1..5.md`, sau đó xác nhận chuyển `channels.primary = "discord"`, duyệt bật `llm.enabled = true`, và duyệt merge `v2-dev -> main`.

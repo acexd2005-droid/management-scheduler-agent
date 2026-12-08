@@ -69,10 +69,18 @@ CREATE TABLE IF NOT EXISTS eod_threads (
 );
 """
 
+SCHEMA_V4_SQL = """
+CREATE TABLE IF NOT EXISTS llm_usage (
+  day_iso TEXT PRIMARY KEY,
+  calls   INTEGER NOT NULL DEFAULT 0
+);
+"""
+
 MIGRATIONS: list[tuple[int, str]] = [
     (1, SCHEMA_V1_SQL),
     (2, SCHEMA_V2_SQL),
     (3, SCHEMA_V3_SQL),
+    (4, SCHEMA_V4_SQL),
 ]
 
 
@@ -459,6 +467,38 @@ def save_eod_thread(day_iso: str, thread_id: str, db_path: Path | str | None = N
                 (day_iso, str(thread_id), ts_iso),
             )
             conn.execute("COMMIT;")
+        except Exception:
+            conn.execute("ROLLBACK;")
+            raise
+
+
+def increment_llm_usage(
+    day_iso: str,
+    max_calls: int = 200,
+    db_path: Path | str | None = None,
+) -> tuple[bool, int]:
+    """Tăng bộ đếm LLM theo ngày một cách nguyên tử; trả (False, cur_calls) nếu vượt hạn mức."""
+    p = _ensure_ready(db_path)
+    init_db(p)
+    limit = int(max_calls)
+    with _connect(p) as conn:
+        _begin_immediate(conn)
+        try:
+            row = conn.execute("SELECT calls FROM llm_usage WHERE day_iso = ?;", (day_iso,)).fetchone()
+            cur_calls = int(row["calls"]) if row else 0
+            if cur_calls >= limit:
+                conn.execute("COMMIT;")
+                return False, cur_calls
+            new_calls = cur_calls + 1
+            conn.execute(
+                """
+                INSERT INTO llm_usage (day_iso, calls) VALUES (?, ?)
+                ON CONFLICT(day_iso) DO UPDATE SET calls = excluded.calls;
+                """,
+                (day_iso, new_calls),
+            )
+            conn.execute("COMMIT;")
+            return True, new_calls
         except Exception:
             conn.execute("ROLLBACK;")
             raise
