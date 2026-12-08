@@ -10,6 +10,7 @@ import time
 import urllib.request
 
 sys.path.insert(0, os.path.dirname(__file__))
+import actions  # noqa: E402
 from common import (CONFIG, LOGS, NTFY_SERVER, TZ, get_logger, is_event_resolved,  # noqa: E402
                     load_state, now, ntfy_publish, ntfy_topic,
                     parse_progress_input, run_complete_task, save_state, state_lock)
@@ -146,68 +147,21 @@ def handle_reply(outer: dict):
         _save_cursor(msg_id)
         return
 
-    with state_lock():
-        st = load_state()
-        if is_event_resolved(st, key):
-            cur_status = st.get("events", {}).get(key, {}).get("status")
-            log.info("Bỏ qua key=%s vì đã resolved trước đó (%s).", key, cur_status)
-            _mark_seen_and_save_cursor(st, msg_id)
-            save_state(st)
-            return
-        meta = st.get("asks", {}).get(key) or st.get("events", {}).get(key)
+    res = actions.handle_status(
+        key,
+        action,
+        source="ntfy",
+        set_pending_note=(action == "partial"),
+    )
+    _save_cursor(msg_id)
 
-    if not meta:
-        log.warning("Không tìm thấy metadata cho key=%s (bỏ qua)", key)
-        _save_cursor(msg_id)
+    if res.get("already_resolved") or res.get("missing_meta") or res.get("invalid"):
         return
 
-    title = meta["title"]
-    category = meta["category"]
-    minutes = int(meta.get("minutes") or CONFIG["eod"]["default_makeup_minutes"])
-    is_dry = bool(meta.get("dry_run"))
-    log.info("Nhận phản hồi ntfy: action=%s category=%s title=%r dry_run=%s", action, category, title, is_dry)
-
-    ok = run_complete_task(
-        title,
-        category,
-        action,
-        minutes=minutes if action == "overdue" else None,
-        key=key,
-        dry_run=is_dry,
-    )
-    t_now = now()
-    ts_iso = t_now.isoformat(timespec="seconds")
-
-    with state_lock():
-        st = load_state()
-        if ok:
-            st["events"].setdefault(key, {}).update({
-                "title": title,
-                "category": category,
-                "status": action,
-                "resolved": True,
-                "auto_fallback": False,
-                "updated": ts_iso,
-            })
-            if key in st.get("asks", {}):
-                st["asks"][key].update({
-                    "status": action,
-                    "resolved": True,
-                    "auto_fallback": False,
-                    "updated": ts_iso,
-                })
-            if action == "partial":
-                st["pending_note"] = {
-                    "event_key": key,
-                    "title": title,
-                    "category": category,
-                    "expires_at": (t_now + timedelta(minutes=PENDING_NOTE_TTL_MINUTES)).isoformat(timespec="seconds"),
-                    "dry_run": is_dry,
-                }
-            elif st.get("pending_note", {}).get("event_key") == key:
-                st.pop("pending_note", None)
-        _mark_seen_and_save_cursor(st, msg_id)
-        save_state(st)
+    ok = bool(res.get("ok"))
+    title = res["title"]
+    category = res["category"]
+    minutes = res["minutes"]
 
     if ok and action == "completed":
         ntfy_publish("✅ Đã ghi nhận Hoàn thành", f"[{category}] {title}", priority=3, tags=["white_check_mark"])

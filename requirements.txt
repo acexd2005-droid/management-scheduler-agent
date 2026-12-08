@@ -1,0 +1,11 @@
+# Management Scheduler Agent — Pinned Python Dependencies (Python >= 3.11)
+discord.py==2.7.1
+notion-client==3.1.0
+icalendar==7.3.2
+recurring-ical-events==3.8.2
+python-dotenv==1.2.4
+python-dateutil==2.9.0.post0
+tzdata==2026.6
+x-wr-timezone==2.0.1
+httpx==0.29.0
+aiohttp==3.14.5

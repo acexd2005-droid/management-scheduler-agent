@@ -82,6 +82,7 @@ flowchart LR
 | :--- | :--- | :--- | :--- | :--- |
 | `com.huyhoang.workstudy` | `~/Library/LaunchAgents/com.huyhoang.workstudy.plist` | Mỗi `900s` (15 phút) + mốc `22:45` hằng ngày (`RunAtLoad`) | `scripts/run_scheduler.py` (`reminder_daemon.py` + `eod_reconcile.py`) | `logs/scheduler.log` |
 | `com.huyhoang.ntfylistener` | `~/Library/LaunchAgents/com.huyhoang.ntfylistener.plist` | Luôn bật 24/7 (`KeepAlive = true`, `ThrottleInterval = 10`) | `scripts/ntfy_listener.py` (streaming `<NTFY_TOPIC>-reply/json`) | `logs/ntfy_listener.log` |
+| `com.huyhoang.discordbot` *(v2)* | `launchd/com.huyhoang.discordbot.plist` → `~/Library/LaunchAgents/` | Luôn bật 24/7 (`KeepAlive = true`, `ThrottleInterval = 10`) | `scripts/discord_bot.py` (poll SQLite `outbox` 5s/lần, persistent 3 nút hậu kiểm `[P1]`, fallback `ntfy` khi offline > 180s) | `logs/discord_bot.log` |
 
 ---
 
@@ -94,8 +95,19 @@ Management scheduler Agent /
 ├── GEMINI.md                    # Quy tắc vận hành cho Agent ("xong [việc]", "check-in cuối ngày")
 ├── PROJECT_MEMORY.md            # Bộ nhớ trạng thái hệ thống & Roadmap v2 (đồng bộ NotebookLM)
 ├── README.md                    # Tài liệu kiến trúc & vận hành dự án (v1.0)
+├── requirements.txt             # Phiên bản thư viện Python được ghim (discord.py, notion-client, ...)
+├── launchd/
+│   └── com.huyhoang.discordbot.plist # Mẫu dịch vụ launchd cho Discord Bot (v2)
 ├── scripts/
 │   ├── common.py                # State lock, fuzzy match, macOS dialog/banner, ntfy RFC 2047
+│   ├── store.py                 # SQLite store (data/agent.db: outbox, heartbeat, component_map)
+│   ├── actions.py               # Lớp nghiệp vụ hậu kiểm dùng chung (Discord / ntfy / Mac)
+│   ├── discord_bot.py           # Daemon Discord Bot (outbox loop 5s, heartbeat 30s, --dry-run)
+│   ├── discord_views.py         # Persistent Dynamic Button & Modal hậu kiểm [P1]
+│   ├── channels/                # Bộ điều phối kênh (discord_outbox + fallback/mirror ntfy)
+│   ├── rollback.sh              # Công cụ rollback toàn cục về tag + khôi phục plist/config
+│   ├── undo_changes.py          # Hoàn tác thay đổi Notion từ logs/changes.jsonl (--since)
+│   ├── precommit_check.sh       # Git pre-commit hook chặn lộ token/bí mật/PII
 │   ├── calendar_source.py       # Bộ đọc 3 lịch Google (iCal .ics & gcalendar CLI)
 │   ├── complete_task.py         # Ghi nhận completed / overdue lên Notion (có dedupe)
 │   ├── reminder_daemon.py       # Nhắc trước 30'/15' & hỏi trạng thái sau [P1] +5p

@@ -8,3 +8,4 @@ Mọi file test dưới đây đã được khóa theo quy trình `strict-subtas
 | v1.4 (Baseline) | `tests/test_eod_sliding_window.py` | `076bbe1b63a726cdfc2555dedd64281edb2b96f3cb4232fa3451fb1239920b47` | Khóa gốc v1.4 (giữ nguyên) |
 | Phase 0 (bản khóa đầu) | `tests/test_phase0_foundation.py` | `c515630526977f04f7153099290aa5b345b27be8d0d032c9dd425f5886a47874` | Lưu lịch sử — lỗi `git reset HEAD` trên repo tạm chưa có commit (dòng 473) & chuỗi `ntn_` liền mạch (dòng 467) |
 | Phase 0 (đã duyệt D11) | `tests/test_phase0_foundation.py` | `2a06032561816fd1bfa3b2d76c83580c77ea4ad3a9823eab8a52b59e75736233` | Hiệu lực hiện hành — người dùng duyệt lúc `2026-12-08 13:35:44 +07:00` để sửa đúng dòng 467 & 473, giữ nguyên 100% assertion |
+| Phase 1 | `tests/test_phase1_discord_bot.py` | `d02c8a3a6cd129986768eb568873493a6e3190780fbf8262769301a236a4d383` | Khóa gốc Phase 1 |

@@ -1,6 +1,12 @@
-# Project Memory — Management Scheduler Agent (v2-dev Phase 0 — Cập nhật: 08/12/2026 13:37)
+# Project Memory — Management Scheduler Agent (v2-dev Phase 1 — Cập nhật: 08/12/2026 13:47)
 
-## 1. Trạng thái hệ thống hiện tại (v2-dev Phase 0 Done • Production kênh chính vẫn giữ `ntfy`)
+## 1. Trạng thái hệ thống hiện tại (v2-dev Phase 1 Code Done • Chờ Live Test điện thoại • `channels.primary = "ntfy"`)
+- **v2 Phase 1 — Discord Bot + Nút Hậu kiểm `[P1]` (code & mock tests hoàn tất 08/12/2026 13:47, tag `v2-phase-1-done`, trạng thái live test: *chờ người dùng*):**
+  - `scripts/actions.py` & `scripts/ntfy_listener.py`: Tách lớp nghiệp vụ hậu kiểm dùng chung `actions.handle_status()` cho `completed` / `partial` / `overdue` (idempotent qua `state.json`); refactor `ntfy_listener.py` dùng chung `actions.handle_status()` mà giữ nguyên 100% luồng `pending_note` 15 phút.
+  - `scripts/discord_views.py`: Embed `#nhắc-lịch` & `#hậu-kiểm`, persistent `AskDynamicButton` (`ask:<action>:<short_id>`), bảo vệ `DISCORD_OWNER_ID`, `consume_component` nguyên tử, khóa 3 nút sau khi bấm, Modal ghi chú `Đã xong` và Modal 2 ô `Xong 1 phần`.
+  - `scripts/discord_bot.py` & `requirements.txt`: Bot `discord.py==2.7.1` (`message_content=False`), `outbox_loop` (retry 3 lần → fallback `ntfy`), `heartbeat_loop` (30s), cờ `--dry-run`.
+  - `launchd/com.huyhoang.discordbot.plist`, `docs/SETUP_DISCORD.md`, `docs/LIVE_TEST_phase1.md`: Mẫu plist & hướng dẫn/checklist kiểm thử thực tế trên điện thoại. Giữ nguyên `channels.primary = "ntfy"` cho đến khi người dùng xác nhận live test đạt.
+  - `tests/test_phase1_discord_bot.py`: 12 unit test mới → tổng **49/49 PASS** (`SHA-256: d02c8a3a6cd129986768eb568873493a6e3190780fbf8262769301a236a4d383`).
 - **v2 Phase 0 — Nền móng SQLite Store, Lớp Channel & Cơ chế Rollback (hoàn tất 08/12/2026 13:37, tag `v2-phase-0-done`):**
   - Mốc khôi phục toàn cục: tag `v1.4-baseline` (`f87bba5`), sao lưu cục bộ tại `backups/20261208-131200/` (`chmod 700`).
   - `scripts/store.py`: SQLite `data/agent.db` (WAL, `schema_version`), bảng `outbox` (dedupe theo `dedupe_key`), `heartbeat`, `component_map` (`consume_component` nguyên tử đa luồng).
@@ -70,8 +76,8 @@
 
 ## 4. Roadmap tiếp theo (SPEC v2 Discord)
 1. **Phase 0 (Hoàn tất — `v2-phase-0-done`):** SQLite store, lớp Channel (`ntfy` + `discord_outbox`), `config.json`, `rollback.sh`, `undo_changes.py`, `precommit_check.sh`.
-2. **Phase 1 (Đang triển khai tiếp):** Discord bot (`discord.py` 2.x), persistent views 3 nút hậu kiểm `[P1]`, lớp nghiệp vụ chung `scripts/actions.py`, mẫu `launchd/com.huyhoang.discordbot.plist`, `docs/SETUP_DISCORD.md` & `docs/LIVE_TEST_phase1.md`.
-3. **Phase 2:** Modal "Xong 1 phần" 4 ô, `migrate_notion_schema.py` (`--dry-run`), tạo task con có cấu trúc (`scripts/makeup/subtask.py`).
+2. **Phase 1 (Code & Mock Tests PASS — `v2-phase-1-done`, chờ Live Test điện thoại):** Discord bot (`discord.py` 2.x), persistent views 3 nút hậu kiểm `[P1]`, `scripts/actions.py`, `launchd/com.huyhoang.discordbot.plist`, `docs/SETUP_DISCORD.md` & `docs/LIVE_TEST_phase1.md`.
+3. **Phase 2 (Đang triển khai tiếp):** Modal "Xong 1 phần" 4 ô (`parse_minutes`), `migrate_notion_schema.py` (`--dry-run`), tạo task con có cấu trúc (`scripts/makeup/subtask.py`).
 4. **Phase 3:** Bộ máy xếp bù (`scoring.py`, `slots.py`) + ghi/xóa sự kiện `[Bù]` Google Calendar sau khi bấm xác nhận + `cleanup_makeup_events.py`.
 5. **Phase 4:** Chốt sổ `22:45` tương tác theo thread ngày trên Discord (`#chốt-sổ`).
 6. **Phase 5:** Lớp LLM hội thoại tiếng Việt tự nhiên ở `#trợ-lý` (luôn có nút xác nhận trước khi ghi).
