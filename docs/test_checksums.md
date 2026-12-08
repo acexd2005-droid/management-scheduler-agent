@@ -12,3 +12,4 @@ Mọi file test dưới đây đã được khóa theo quy trình `strict-subtas
 | Phase 2 | `tests/test_phase2_subtask_modal.py` | `25e6ff7f597ab048c8def82a0ef6286f16fac632ab5ef5534a7da3f95e9e4d08` | Khóa gốc Phase 2 |
 | Phase 3 | `tests/test_phase3_makeup_engine.py` | `23c9bcedf4936c5d2ea473368dcce4c6251c1261e4d342b5027e24d3e2cf2037` | Khóa gốc Phase 3 |
 | Phase 4 | `tests/test_phase4_interactive_eod.py` | `7a8da95cc9e0c8b6c17170a9c37a38e223a076eb0d9d85c1085c3c18e2c7fbbc` | Khóa gốc Phase 4 |
+| Phase 5 | `tests/test_phase5_llm_assistant.py` | `bafa0abc849222d58e093ea79e46563a07807f3fb4b0d50dbd8d828ac5084530` | Khóa gốc Phase 5 (22 câu mẫu tiếng Việt) |
