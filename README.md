@@ -105,8 +105,14 @@ Management scheduler Agent /
 │   ├── discord_bot.py           # Daemon Discord Bot (outbox loop 5s, heartbeat 30s, --dry-run)
 │   ├── discord_views.py         # Persistent Dynamic Button & Modal hậu kiểm [P1] (4 ô Xong 1 phần)
 │   ├── migrate_notion_schema.py # Migration idempotent thêm 6 cột v2 vào Tasks DB (--dry-run)
+│   ├── gcal_auth.py             # OAuth Desktop 1 lần cho Google Calendar (scope calendar.events)
+│   ├── gcal_writer.py           # Ghi/xóa/FreeBusy sự kiện [Bù] (gắn nhãn created_by=msa-v2)
+│   ├── cleanup_makeup_events.py # Xóa sự kiện [Bù] do v2 tạo kể từ --since (--dry-run)
 │   ├── makeup/
-│   │   └── subtask.py           # parse_minutes, resolve_deadline & tạo task con [Tiếp tục] có cấu trúc
+│   │   ├── subtask.py           # parse_minutes, resolve_deadline & tạo task con [Tiếp tục] có cấu trúc
+│   │   ├── scoring.py           # Điểm ưu tiên hàng đợi bù (exam_urgency, priority, overdue, length)
+│   │   ├── slots.py             # Tìm khoảng trống & chia khối đề xuất khung giờ bù
+│   │   └── engine.py            # Đặt lịch [Bù] có rollback, hủy lịch, khép vòng hậu kiểm & escalation >=3 lần
 │   ├── channels/                # Bộ điều phối kênh (discord_outbox + fallback/mirror ntfy)
 │   ├── rollback.sh              # Công cụ rollback toàn cục về tag + khôi phục plist/config
 │   ├── undo_changes.py          # Hoàn tác thay đổi Notion từ logs/changes.jsonl (--since)

@@ -351,47 +351,7 @@ def load_eod_overdue_items(today_iso: str, st: dict, notion=None) -> tuple[list[
         return fallback, f"Notion Tasks DB: {e}"
 
 
-def parse_hm(day, hm):
-    h, m = map(int, hm.split(":"))
-    return datetime(day.year, day.month, day.day, h, m, tzinfo=TZ)
-
-
-def busy_intervals(t, horizon, source):
-    events, errors = get_events(t, horizon, source)
-    busy = [(e.start, e.end, f"{e.cal}: {e.title}") for e in events]
-    d = t.date()
-    while d <= horizon.date():
-        for b in CONFIG["fixed_blocks"]:
-            if b["weekday"] == d.weekday():
-                busy.append((parse_hm(d, b["start"]), parse_hm(d, b["end"]), b["name"]))
-        d += timedelta(days=1)
-    return sorted(busy), errors
-
-
-def free_slots(t, horizon, busy):
-    buf = timedelta(minutes=E["buffer_minutes"])
-    slots, d = [], t.date()
-    while d <= horizon.date():
-        lo = max(parse_hm(d, E["day_start"]), t)
-        hi = min(parse_hm(d, E["day_end"]), horizon)
-        cur = lo
-        for s, e, _ in busy:
-            if e + buf <= cur or s - buf >= hi:
-                continue
-            if s - buf > cur:
-                slots.append((cur, s - buf))
-            cur = max(cur, e + buf)
-        if cur < hi:
-            slots.append((cur, hi))
-        d += timedelta(days=1)
-    # làm tròn mốc bắt đầu lên bội số 15'
-    out = []
-    for s, e in slots:
-        s = s.replace(second=0, microsecond=0)
-        s += timedelta(minutes=(-s.minute) % 15)
-        if e - s >= timedelta(minutes=30):
-            out.append((s, e))
-    return out
+from makeup.slots import busy_intervals, free_slots, parse_hm  # noqa: E402
 
 
 def suggest(items, slots):

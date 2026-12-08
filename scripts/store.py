@@ -47,8 +47,23 @@ CREATE TABLE IF NOT EXISTS schema_version (
 );
 """
 
+SCHEMA_V2_SQL = """
+CREATE TABLE IF NOT EXISTS proposals (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  page_id     TEXT NOT NULL,
+  task_title  TEXT NOT NULL,
+  category    TEXT NOT NULL,
+  slots_json  TEXT NOT NULL,
+  status      TEXT NOT NULL DEFAULT 'proposed',
+  created_at  TEXT NOT NULL,
+  expires_at  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_proposals_status_exp ON proposals(status, expires_at);
+"""
+
 MIGRATIONS: list[tuple[int, str]] = [
     (1, SCHEMA_V1_SQL),
+    (2, SCHEMA_V2_SQL),
 ]
 
 
@@ -346,3 +361,66 @@ def consume_component(short_id: str, db_path: Path | str | None = None) -> bool:
         except Exception:
             conn.execute("ROLLBACK;")
             raise
+
+
+def save_proposal(
+    page_id: str,
+    task_title: str,
+    category: str,
+    options: list[list[tuple[datetime, datetime]]],
+    ttl_hours: int = 24,
+    now_dt: datetime | None = None,
+    db_path: Path | str | None = None,
+) -> int:
+    from datetime import timedelta
+
+    p = _ensure_ready(db_path)
+    init_db(p)
+    ref_t = now_dt if now_dt is not None else now()
+    created_at = ref_t.isoformat(timespec="seconds")
+    expires_at = (ref_t + timedelta(hours=int(ttl_hours))).isoformat(timespec="seconds")
+    serialized = [[[s.isoformat(), e.isoformat()] for s, e in opt] for opt in (options or [])]
+    with _connect(p) as conn:
+        _begin_immediate(conn)
+        try:
+            conn.execute(
+                "UPDATE proposals SET status = 'superseded' WHERE page_id = ? AND status = 'proposed';",
+                (str(page_id),),
+            )
+            cur = conn.execute(
+                """
+                INSERT INTO proposals (page_id, task_title, category, slots_json, status, created_at, expires_at)
+                VALUES (?, ?, ?, ?, 'proposed', ?, ?);
+                """,
+                (str(page_id), str(task_title), str(category), json.dumps(serialized), created_at, expires_at),
+            )
+            pid = int(cur.lastrowid)
+            conn.execute("COMMIT;")
+            return pid
+        except Exception:
+            conn.execute("ROLLBACK;")
+            raise
+
+
+def list_active_proposed_slots(
+    now_dt: datetime | None = None,
+    exclude_page_id: str | None = None,
+    db_path: Path | str | None = None,
+) -> list[tuple[datetime, datetime]]:
+    p = _ensure_ready(db_path)
+    init_db(p)
+    ref_iso = (now_dt if now_dt is not None else now()).isoformat(timespec="seconds")
+    with _connect(p) as conn:
+        rows = conn.execute(
+            "SELECT page_id, slots_json FROM proposals WHERE status = 'proposed' AND expires_at > ?;",
+            (ref_iso,),
+        ).fetchall()
+    spans: list[tuple[datetime, datetime]] = []
+    for r in rows:
+        if exclude_page_id and r["page_id"] == str(exclude_page_id):
+            continue
+        opts = json.loads(r["slots_json"])
+        for opt in opts:
+            for s_raw, e_raw in opt:
+                spans.append((datetime.fromisoformat(s_raw), datetime.fromisoformat(e_raw)))
+    return spans

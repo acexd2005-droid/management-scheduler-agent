@@ -74,6 +74,13 @@ async def deliver_outbox_batch(
             if kind == "ask":
                 embed, view, _ = discord_views.build_followup_embed_and_view(payload, db_path=db_path)
                 sent_msg = await ch.send(embed=embed, view=view)
+            elif kind == "proposal":
+                prop_meta = payload.get("meta") or {}
+                if prop_meta.get("proposal_kind") == "escalation":
+                    embed, view = discord_views.build_escalation_embed_and_view(prop_meta, db_path=db_path)
+                else:
+                    embed, view = discord_views.build_proposal_embed_and_view(prop_meta, db_path=db_path)
+                sent_msg = await ch.send(embed=embed, view=view)
             else:
                 embed = discord_views.build_reminder_embed(payload)
                 sent_msg = await ch.send(embed=embed)
@@ -104,9 +111,49 @@ class SchedulerDiscordBot(commands.Bot):
 
     async def setup_hook(self) -> None:
         store.init_db(self.db_path)
-        self.add_dynamic_items(discord_views.AskDynamicButton)
+        self.add_dynamic_items(
+            discord_views.AskDynamicButton,
+            discord_views.MakeupPickDynamicButton,
+            discord_views.MakeupActionDynamicButton,
+            discord_views.EscalationDynamicButton,
+        )
+        self._register_slash_commands()
         self.heartbeat_loop.start()
         self.outbox_loop.start()
+
+    def _register_slash_commands(self) -> None:
+        @self.tree.command(name="xepbu", description="Xem hàng đợi bù hiện tại và xin đề xuất khung giờ")
+        async def xepbu_cmd(interaction: discord.Interaction) -> None:
+            if not await discord_views.ensure_owner(interaction):
+                return
+            await interaction.response.defer(ephemeral=True)
+            from datetime import timedelta as _td
+            import eod_reconcile as eod
+            from makeup import engine as mk_engine, scoring, slots as mk_slots
+
+            t_cur = common.now()
+            st = common.load_state()
+            items, _ = await asyncio.to_thread(eod.load_eod_overdue_items, t_cur.date().isoformat(), st)
+            ranked = scoring.rank_makeup_tasks(items, t_cur.date().isoformat())
+            if not ranked:
+                await interaction.followup.send("🎉 Hàng đợi bù hiện đang trống!", ephemeral=True)
+                return
+            top = ranked[0]
+            busy, _ = await asyncio.to_thread(mk_slots.busy_intervals, t_cur, t_cur + _td(hours=72), None)
+            prop = mk_engine.prepare_proposal_or_escalation(top, t_cur, busy, db_path=self.db_path)
+            if prop["kind"] == "escalation":
+                emb, vw = discord_views.build_escalation_embed_and_view(prop, db_path=self.db_path)
+            else:
+                emb, vw = discord_views.build_proposal_embed_and_view(prop, db_path=self.db_path)
+            mk_ch = self.channel_map.get("makeup")
+            if mk_ch is not None:
+                await mk_ch.send(embed=emb, view=vw)
+                await interaction.followup.send(
+                    f"📅 Đã gửi đề xuất cho **{top['title']}** sang kênh #{mk_ch.name} (còn {len(ranked)} việc trong hàng đợi).",
+                    ephemeral=True,
+                )
+            else:
+                await interaction.followup.send(embed=emb, view=vw, ephemeral=True)
 
     def _refresh_channels(self) -> dict[str, Any]:
         raw_gid = os.getenv("DISCORD_GUILD_ID", "").strip()

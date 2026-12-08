@@ -1,4 +1,5 @@
 """Các thành phần giao diện Discord (Embed, Persistent Dynamic Button, Modal hậu kiểm [P1])."""
+from datetime import datetime
 import asyncio
 import os
 from pathlib import Path
@@ -6,10 +7,12 @@ import re
 from typing import Any
 
 import discord
+from notion_client import Client
 
 import actions
 import common
-from makeup.subtask import parse_minutes, resolve_deadline
+from makeup import engine as mk_engine
+from makeup.subtask import create_or_update_child, parse_minutes, resolve_deadline
 import store
 
 log = common.get_logger("discord_views")
@@ -468,3 +471,351 @@ class AskDynamicButton(
 
     async def callback(self, interaction: discord.Interaction) -> None:
         await process_ask_click(interaction, self.action, self.short_id)
+
+
+def _fmt_option_button_label(blocks: list[tuple[datetime, datetime]], ref_today=None) -> str:
+    if not blocks:
+        return "Chọn khung"
+    today_d = ref_today or common.now().date()
+    s0, e0 = blocks[0]
+    diff = (s0.date() - today_d).days
+    if diff == 0:
+        day_lbl = "Hôm nay"
+    elif diff == 1:
+        day_lbl = "Mai"
+    else:
+        day_lbl = s0.strftime("%d/%m")
+    suffix = f" (+{len(blocks) - 1} khối)" if len(blocks) > 1 else ""
+    return f"{day_lbl} {s0:%H:%M}–{e0:%H:%M}{suffix}"[:80]
+
+
+def build_proposal_embed_and_view(
+    proposal_data: dict[str, Any],
+    db_path: Path | str | None = None,
+) -> tuple[discord.Embed, discord.ui.View]:
+    """Tạo embed + nút chọn khung giờ bù (#xếp-bù) theo SPEC 3.D."""
+    task = dict(proposal_data.get("task") or {})
+    options: list[list[tuple[datetime, datetime]]] = list(proposal_data.get("options") or [])
+    title = str(task.get("title") or "Công việc cần bù")
+    cat = str(task.get("category") or "School")
+    rem_min = int(task.get("remaining_minutes") or task.get("minutes") or 60)
+    score_val = float(task.get("score") or 0.0)
+    due_raw = str(task.get("due") or "")
+    due_part = f", hạn {due_raw[8:10]}/{due_raw[5:7]}" if len(due_raw) >= 10 else ""
+
+    desc_lines = [f"**[{cat}] {title}** ({rem_min} phút{due_part}, điểm {score_val:.1f})"]
+    if not options:
+        desc_lines.append("⚠️ Chưa tìm thấy khoảng trống phù hợp trong 72h tới.")
+    for idx, opt in enumerate(options, 1):
+        spans = ", ".join(f"{s:%d/%m %H:%M}–{e:%H:%M}" for s, e in opt)
+        desc_lines.append(f"{idx}. 🗓️ {spans}")
+
+    embed = discord.Embed(
+        title="📅 Đề xuất giờ bù",
+        description="\n".join(desc_lines)[:4000],
+        color=discord.Color.teal(),
+    )
+    view = discord.ui.View(timeout=None)
+    shown_flat: list[list[str]] = []
+    for opt in options[:3]:
+        ser_blocks = [[s.isoformat(), e.isoformat()] for s, e in opt]
+        shown_flat.extend(ser_blocks)
+        sid = store.put_component("proposal", {"task": task, "blocks": ser_blocks}, db_path=db_path)
+        lbl = _fmt_option_button_label(opt)
+        view.add_item(MakeupPickDynamicButton(short_id=sid, label=lbl))
+
+    ctrl_sid = store.put_component(
+        "proposal_ctrl",
+        {"task": task, "excluded_blocks": shown_flat},
+        db_path=db_path,
+    )
+    view.add_item(MakeupActionDynamicButton(action="more", short_id=ctrl_sid))
+    view.add_item(MakeupActionDynamicButton(action="later", short_id=ctrl_sid))
+    view.add_item(MakeupActionDynamicButton(action="skip", short_id=ctrl_sid))
+    return embed, view
+
+
+def build_escalation_embed_and_view(
+    esc_data: dict[str, Any],
+    db_path: Path | str | None = None,
+) -> tuple[discord.Embed, discord.ui.View]:
+    """Tin nhắn cảnh báo khi task đã bù >= max_attempts (3 lần) chưa xong (SPEC 3.E)."""
+    task = dict(esc_data.get("task") or {})
+    attempts = int(esc_data.get("attempts") or 3)
+    title = str(task.get("title") or "Công việc")
+    embed = discord.Embed(
+        title="⚠️ Cảnh báo xếp bù nhiều lần",
+        description=f'**"{title}"** đã bù **{attempts} lần** chưa xong. Bạn muốn xử lý thế nào?',
+        color=discord.Color.orange(),
+    )
+    sid = store.put_component("escalation", {"task": task, "attempts": attempts}, db_path=db_path)
+    view = discord.ui.View(timeout=None)
+    for act in ("split", "lower", "keep", "drop"):
+        view.add_item(EscalationDynamicButton(action=act, short_id=sid))
+    return embed, view
+
+
+async def process_makeup_pick(
+    interaction: discord.Interaction,
+    short_id: str,
+    owner_id: int | None = None,
+    db_path: Path | str | None = None,
+    notion: Any = None,
+    gcal_service: Any = None,
+    config: dict[str, Any] | None = None,
+) -> str:
+    """Xác nhận chọn 1 phương án giờ bù -> kiểm tra FreeBusy -> tạo sự kiện [Bù] -> cập nhật Notion."""
+    if not await ensure_owner(interaction, owner_id=owner_id):
+        return "denied"
+
+    comp = store.get_component(short_id, db_path=db_path)
+    if comp is None:
+        await _reply_ephemeral(interaction, "Không tìm thấy đề xuất giờ bù này.")
+        return "missing"
+
+    await interaction.response.defer()
+    if not store.consume_component(short_id, db_path=db_path):
+        await interaction.followup.send("Đề xuất này đã được xử lý trước đó.", ephemeral=True)
+        return "already_consumed"
+
+    task = dict(comp["ref"].get("task") or {})
+    raw_blocks = comp["ref"].get("blocks") or []
+    blocks = [(datetime.fromisoformat(s), datetime.fromisoformat(e)) for s, e in raw_blocks]
+
+    eff_notion = notion if notion is not None else Client(auth=os.environ["NOTION_TOKEN"])
+    res = await asyncio.to_thread(
+        mk_engine.book_makeup_option,
+        eff_notion,
+        gcal_service,
+        task,
+        blocks,
+        config,
+    )
+
+    if res.get("ok"):
+        cancel_sid = store.put_component(
+            "mk_cancel",
+            {"page_id": task.get("id"), "event_ids": res.get("event_ids", []), "task": task},
+            db_path=db_path,
+        )
+        cancel_view = discord.ui.View(timeout=None)
+        cancel_view.add_item(MakeupActionDynamicButton(action="cancel", short_id=cancel_sid))
+        upd_embed = discord.Embed(
+            title="✅ Đã chốt lịch bù",
+            description=res["message"],
+            color=discord.Color.green(),
+        )
+        if interaction.message and hasattr(interaction.message, "edit"):
+            await interaction.message.edit(embed=upd_embed, view=cancel_view)
+        return "scheduled"
+
+    if res.get("slot_taken"):
+        err_embed = discord.Embed(
+            title="⚠️ Khung giờ vừa hết trống",
+            description=res["message"],
+            color=discord.Color.orange(),
+        )
+        if interaction.message and hasattr(interaction.message, "edit"):
+            await interaction.message.edit(embed=err_embed, view=None)
+        return "slot_taken"
+
+    err_embed = discord.Embed(title="⚠️ Không thể đặt lịch bù", description=res["message"], color=discord.Color.red())
+    if interaction.message and hasattr(interaction.message, "edit"):
+        await interaction.message.edit(embed=err_embed, view=None)
+    return "error"
+
+
+class MakeupPickDynamicButton(
+    discord.ui.DynamicItem[discord.ui.Button],
+    template=r"mk:pick:(?P<short_id>[a-z2-7]{10})",
+):
+    def __init__(self, short_id: str, label: str = "Chọn khung giờ"):
+        super().__init__(
+            discord.ui.Button(
+                label=label[:80],
+                emoji="🗓️",
+                style=discord.ButtonStyle.success,
+                custom_id=f"mk:pick:{short_id}",
+            )
+        )
+        self.short_id = short_id
+
+    @classmethod
+    async def from_custom_id(cls, interaction: discord.Interaction, item: discord.ui.Item[Any], match: re.Match[str], /):
+        lbl = getattr(item, "label", None) or "Chọn khung giờ"
+        return cls(short_id=match.group("short_id"), label=lbl)
+
+    async def callback(self, interaction: discord.Interaction) -> None:
+        await process_makeup_pick(interaction, self.short_id)
+
+
+_MK_ACTION_SPEC = {
+    "more": ("Gợi ý khác", "🔁", discord.ButtonStyle.primary),
+    "later": ("Để 22:45 chốt", "⏭️", discord.ButtonStyle.secondary),
+    "skip": ("Bỏ việc này", "🗑️", discord.ButtonStyle.danger),
+    "cancel": ("Hủy lịch này", "↩️", discord.ButtonStyle.danger),
+}
+
+
+class MakeupActionDynamicButton(
+    discord.ui.DynamicItem[discord.ui.Button],
+    template=r"mk:(?P<action>more|later|skip|cancel):(?P<short_id>[a-z2-7]{10})",
+):
+    def __init__(self, action: str, short_id: str):
+        label, emoji, style = _MK_ACTION_SPEC[action]
+        super().__init__(
+            discord.ui.Button(
+                label=label,
+                emoji=emoji,
+                style=style,
+                custom_id=f"mk:{action}:{short_id}",
+            )
+        )
+        self.action = action
+        self.short_id = short_id
+
+    @classmethod
+    async def from_custom_id(cls, interaction: discord.Interaction, item: discord.ui.Item[Any], match: re.Match[str], /):
+        return cls(action=match.group("action"), short_id=match.group("short_id"))
+
+    async def callback(self, interaction: discord.Interaction) -> None:
+        if not await ensure_owner(interaction):
+            return
+        comp = store.get_component(self.short_id)
+        if not comp:
+            await _reply_ephemeral(interaction, "Không tìm thấy thông tin thao tác.")
+            return
+        await interaction.response.defer()
+        if not store.consume_component(self.short_id):
+            await interaction.followup.send("Thao tác này đã được xử lý.", ephemeral=True)
+            return
+
+        ref = comp["ref"]
+        if self.action == "later":
+            await interaction.message.edit(
+                embed=discord.Embed(title="⏭️ Đã hoãn tới chốt sổ 22:45", color=discord.Color.light_grey()),
+                view=None,
+            )
+        elif self.action == "skip":
+            task = ref.get("task") or {}
+            if task.get("id") and os.getenv("NOTION_TOKEN"):
+                notion = Client(auth=os.environ["NOTION_TOKEN"])
+                await asyncio.to_thread(
+                    notion.pages.update,
+                    page_id=task["id"],
+                    properties={"Makeup status": {"select": {"name": "Skipped"}}},
+                )
+            await interaction.message.edit(
+                embed=discord.Embed(title="🗑️ Đã bỏ qua xếp bù cho việc này", color=discord.Color.dark_grey()),
+                view=None,
+            )
+        elif self.action == "cancel":
+            notion = Client(auth=os.environ["NOTION_TOKEN"])
+            res = await asyncio.to_thread(
+                mk_engine.cancel_scheduled_makeup,
+                notion,
+                None,
+                str(ref.get("page_id") or ""),
+                list(ref.get("event_ids") or []),
+            )
+            await interaction.message.edit(
+                embed=discord.Embed(title="↩️ Đã hủy lịch bù", description=res["message"], color=discord.Color.orange()),
+                view=None,
+            )
+        elif self.action == "more":
+            from makeup import slots as mk_slots
+
+            task = ref.get("task") or {}
+            excl = [(datetime.fromisoformat(s), datetime.fromisoformat(e)) for s, e in (ref.get("excluded_blocks") or [])]
+            t_cur = common.now()
+            busy, _ = await asyncio.to_thread(
+                mk_slots.busy_intervals,
+                t_cur,
+                t_cur + common.timedelta(hours=72) if hasattr(common, "timedelta") else datetime.fromtimestamp(t_cur.timestamp() + 72 * 3600, tz=common.TZ),
+                None,
+            )
+            prop = mk_engine.prepare_proposal_or_escalation(task, t_cur, busy, excluded_slots=excl)
+            emb, vw = build_proposal_embed_and_view(prop)
+            await interaction.message.edit(embed=emb, view=vw)
+
+
+_ESC_SPEC = {
+    "split": ("Chia nhỏ", "✂️", discord.ButtonStyle.primary),
+    "lower": ("Hạ ưu tiên", "⬇️", discord.ButtonStyle.secondary),
+    "keep": ("Vẫn xếp tiếp", "📅", discord.ButtonStyle.success),
+    "drop": ("Bỏ", "🗑️", discord.ButtonStyle.danger),
+}
+
+
+class EscalationDynamicButton(
+    discord.ui.DynamicItem[discord.ui.Button],
+    template=r"esc:(?P<action>split|lower|keep|drop):(?P<short_id>[a-z2-7]{10})",
+):
+    def __init__(self, action: str, short_id: str):
+        label, emoji, style = _ESC_SPEC[action]
+        super().__init__(
+            discord.ui.Button(
+                label=label,
+                emoji=emoji,
+                style=style,
+                custom_id=f"esc:{action}:{short_id}",
+            )
+        )
+        self.action = action
+        self.short_id = short_id
+
+    @classmethod
+    async def from_custom_id(cls, interaction: discord.Interaction, item: discord.ui.Item[Any], match: re.Match[str], /):
+        return cls(action=match.group("action"), short_id=match.group("short_id"))
+
+    async def callback(self, interaction: discord.Interaction) -> None:
+        if not await ensure_owner(interaction):
+            return
+        comp = store.get_component(self.short_id)
+        if not comp:
+            await _reply_ephemeral(interaction, "Không tìm thấy thông tin việc này.")
+            return
+        task = comp["ref"].get("task") or {}
+        if self.action == "drop":
+            await interaction.response.defer()
+            if store.consume_component(self.short_id) and task.get("id") and os.getenv("NOTION_TOKEN"):
+                notion = Client(auth=os.environ["NOTION_TOKEN"])
+                await asyncio.to_thread(
+                    notion.pages.update,
+                    page_id=task["id"],
+                    properties={"Makeup status": {"select": {"name": "Skipped"}}},
+                )
+            await interaction.message.edit(
+                embed=discord.Embed(title="🗑️ Đã bỏ việc bù quá 3 lần", color=discord.Color.dark_grey()),
+                view=None,
+            )
+        elif self.action == "lower":
+            await interaction.response.defer()
+            if store.consume_component(self.short_id) and task.get("id") and os.getenv("NOTION_TOKEN"):
+                notion = Client(auth=os.environ["NOTION_TOKEN"])
+                await asyncio.to_thread(
+                    notion.pages.update,
+                    page_id=task["id"],
+                    properties={"Priority": {"select": {"name": "Low"}}, "Makeup status": {"select": {"name": "Queued"}}},
+                )
+            await interaction.message.edit(
+                embed=discord.Embed(title="⬇️ Đã hạ ưu tiên xuống Low", color=discord.Color.light_grey()),
+                view=None,
+            )
+        elif self.action == "keep":
+            await interaction.response.defer()
+            store.consume_component(self.short_id)
+            task_reset = dict(task, makeup_attempts=0)
+            t_cur = common.now()
+            from datetime import timedelta as _td
+            from makeup import slots as mk_slots
+
+            busy, _ = await asyncio.to_thread(mk_slots.busy_intervals, t_cur, t_cur + _td(hours=72), None)
+            prop = mk_engine.prepare_proposal_or_escalation(task_reset, t_cur, busy)
+            emb, vw = build_proposal_embed_and_view(prop)
+            await interaction.message.edit(embed=emb, view=vw)
+        elif self.action == "split":
+            await _reply_ephemeral(
+                interaction,
+                "✂️ Hãy dùng nút `Xong 1 phần` hoặc gõ các phần nhỏ ở `#trợ-lý` để tách thành 2–3 việc nhỏ hơn.",
+            )
