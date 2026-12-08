@@ -1,0 +1,75 @@
+{
+  "owner": "Hoàng Tiến Huy",
+  "timezone": "Asia/Ho_Chi_Minh",
+  "google_account": "acexd2005@gmail.com",
+  "notion_pages": {
+    "General_space": "290aff78e0498259b0d08185741154c8",
+    "School": "1e5aff78-e049-824b-95ea-0183b5a58717",
+    "Workspace": "42baff78-e049-8095-b184-e1ec088c37c5",
+    "Habit_Tracker": "052aff78-e049-8317-b061-01051bb3111c"
+  },
+  "notion_pages_requested_but_unreachable": {
+    "School": "071aff78-e049-83c9-89b0-01def2af3041",
+    "Workspace": "9c3aff78-e049-8321-b50b-01ce31ae4bfe"
+  },
+  "notion_data_sources": {
+    "School_Tasks": "7f7aff78-e049-8288-8bd2-87eb3620863c",
+    "School_Projects": "53eaff78-e049-8228-964c-07d4c3f77cc3",
+    "Workspace_Tasks": "47caff78-e049-82f8-98e4-87918dddcbc5",
+    "Workspace_Projects": "8acaff78-e049-83b7-bf0b-875c78fce2ff",
+    "Habit_Tracker": "70eaff78-e049-833e-af6d-07032f930632"
+  },
+  "calendars": {
+    "Odd": {
+      "id": "acexd2005@gmail.com",
+      "category": "Habit",
+      "ics_env": "ICS_URL_ODD"
+    },
+    "School": {
+      "id": "77b78a9286e107079b7230c05e8991c492d89fa05e3273ac6abec2d36ebf3bdc@group.calendar.google.com",
+      "category": "School",
+      "ics_env": "ICS_URL_SCHOOL"
+    },
+    "Work space": {
+      "id": "fa70ab97d4676e1d1374ddd211343482a6dd9ba6a9829e800e22448f18439bdf@group.calendar.google.com",
+      "category": "Workspace",
+      "ics_env": "ICS_URL_WORKSPACE"
+    }
+  },
+  "reminder": {
+    "notify_minutes_before": [30, 15],
+    "followup_minutes_after_end": 5,
+    "followup_max_minutes_after_end": 180,
+    "followup_tag_regex": "\\[[^\\]]*P1[^\\]]*\\]",
+    "dialog_timeout_seconds": 60
+  },
+  "EXAM_DATES": {
+    "SKD1108": "2026-12-08",
+    "INT14135": "2026-12-10",
+    "Blockchain": "2026-12-10",
+    "ATBMHTTT": "2026-12-21",
+    "QLDL Tài chính": "2026-12-25",
+    "QTRR": "2026-12-28"
+  },
+  "eod": {
+    "time": "22:45",
+    "lookahead_hours": 48,
+    "day_start": "08:00",
+    "day_end": "22:00",
+    "buffer_minutes": 10,
+    "max_slot_minutes": 90,
+    "default_makeup_minutes": 60,
+    "sliding_window_days": 5,
+    "ignore_keywords": ["Nghỉ phép", "Nghỉ lễ", "Tạm nghỉ"]
+  },
+  "fixed_blocks": [
+    {"name": "Đá bóng (T6)", "weekday": 4, "start": "21:00", "end": "23:00"},
+    {"name": "Dạy TOEIC 500", "weekday": 2, "start": "20:00", "end": "21:30"},
+    {"name": "Dạy Anh Tuấn 1:1", "weekday": 3, "start": "18:30", "end": "19:15"},
+    {"name": "Dạy Hải Quỳnh 1:1", "weekday": 4, "start": "14:00", "end": "15:00"},
+    {"name": "Dạy Hải Quỳnh 1:1", "weekday": 5, "start": "08:45", "end": "10:10"},
+    {"name": "Dạy Anh Tuấn 1:1", "weekday": 5, "start": "18:30", "end": "19:15"},
+    {"name": "Dạy Thuỳ Dương 1:1", "weekday": 6, "start": "13:00", "end": "14:00"},
+    {"name": "Dạy TOEIC 500", "weekday": 6, "start": "20:00", "end": "21:30"}
+  ]
+}

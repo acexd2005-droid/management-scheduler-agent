@@ -1,0 +1,67 @@
+# Project Memory — Management Scheduler Agent (v1.4 — Cập nhật: 07/12/2026 10:16)
+
+## 1. Trạng thái hệ thống hiện tại (Release v1.4 — Production Ready)
+- **Bản nâng cấp Lượt 4 (Cửa sổ trượt Sliding Window `<= 5 ngày` trước ngày thi trong `eod_reconcile.py`, hoàn tất 07/12/2026 10:16):**
+  - `config.json`: Khai báo bảng mốc ngày thi `EXAM_DATES` (`SKD1108: 2026-12-08`, `INT14135`/`Blockchain: 2026-12-10`, `ATBMHTTT: 2026-12-21`, `QLDL Tài chính: 2026-12-25`, `QTRR: 2026-12-28`), cấu hình `eod.sliding_window_days = 5` và `eod.ignore_keywords` (`Nghỉ phép`, `Nghỉ lễ`, `Tạm nghỉ`).
+  - `scripts/eod_reconcile.py`:
+    - Nhận diện môn học của từng task từ cả tiêu đề lẫn thẻ `Project` liên kết qua cột Relation (`School_Projects`).
+    - **Bộ lọc loại trừ (`is_ignored_notice_task`):** Tự động bỏ qua các thẻ thông báo / nghỉ dài ngày (ví dụ `Nghỉ phép thi cuối kỳ`) khỏi danh sách xếp giờ bù mà không ảnh hưởng các task học tập kéo dài nhiều ngày.
+    - **Tầng 1 — Ưu tiên xếp bù ngay (`active_window`):** Chỉ giữ các task thuộc môn có ngày thi trong vòng `<= 5 ngày` tới (tính từ ngày đối soát) và các task `[P1]` gấp không gắn môn thi xa; ưu tiên môn thi gần hơn trước và **phân bổ độc quyền 100% slot trống 48h tới cho Tầng 1**.
+    - **Tầng 2 — Ngăn kéo dự phòng (`backlog_deferred`):** Các task thuộc môn thi còn cách `> 5 ngày` (kể cả khi mang nhãn `[P1]`), môn đã qua ngày thi, hoặc việc `[P3]` chưa gấp → gom vào bảng Markdown riêng ở cuối báo cáo với nhãn *"Dự phòng — Chỉ lấy làm nếu xong sớm toàn bộ Tầng 1"*, tuyệt đối không tự động gán slot 48h.
+  - `tests/test_eod_sliding_window.py`: Bộ 12 unit test độc lập phủ 4 Subtask × 3 nhóm (`Happy path`, `Edge cases`, `Error/Fallback`), khóa toàn vẹn SHA-256 (`076bbe1b63a726cdfc2555dedd64281edb2b96f3cb4232fa3451fb1239920b47`).
+- **Bản nâng cấp Lượt 3 (Upsert Notion Tasks DB + Tự động gắn Relation `Projects` + EOD đối soát trực tiếp từ Notion DB, hoàn tất 06/12/2026 00:21):**
+  - `scripts/complete_task.py`:
+    - Chuyển hoàn toàn sang cơ chế **Upsert trực tiếp trong `School_Tasks` / `Workspace_Tasks` DB** cho cả 3 trạng thái (`completed` → `Done` + `Completed on = hôm nay`; `partial` → `In Progress`; `overdue` → `In Progress` + `Priority = High` + `Due = hôm nay` kèm dedupe `similarity >= 0.85`).
+    - **Tắt hẳn fallback ghi text/checkbox ra thân trang cha `School` / `Workspace`** và tắt ghi `to_do` dưới mục `Pending / Cần xếp lịch bù` cho `School`/`Workspace` (giữ nguyên cho `Habit`). Mọi dòng note `[DD/MM HH:MM] Tiến độ: ...` được append trực tiếp vào **body của thẻ Task** vừa tìm thấy/vừa tạo.
+    - **Safe-optional `Project` Relation:** Tự động nhận diện từ khóa môn học (`INT14135`/`Blockchain`, `SKD1108`, `ATBMHTTT`, `QLDL Tài chính`, `QTRR`, kể cả khi nằm trong ngoặc vuông `[P1 - INT14135]`) để gắn vào cột `Project` nối sang `School_Projects` (không ghi đè nếu dòng cũ đã gắn Project, tự bỏ qua an toàn nếu thiếu cột/thẻ hoặc lỗi mạng).
+  - `scripts/eod_reconcile.py`: Nâng cấp luồng chốt sổ `22:45` đọc trực tiếp danh sách việc chưa xong/quá hạn từ `School_Tasks` & `Workspace_Tasks` DB (`Status != Done`, `Status != Archived`, `Due <= hôm nay`), kế thừa thời lượng `minutes` từ `logs/state.json` nếu khớp `>= 0.85`, bổ sung cờ `--dry-run`, hỗ trợ popup 3 nút và fallback an toàn về `state.json` khi mất mạng.
+  - `tests/test_notion_upsert_and_eod.py`: Bộ 13 unit test độc lập phủ 4 Subtask × 3 nhóm (Happy path, Edge cases, Error/Fallback), khóa toàn vẹn SHA-256 (`5a2196008a8a1f230d28baffeb963c89111fde17256143547675642776a854d9`). Đã restart cả 2 daemon `launchd`.
+- **Bản nâng cấp Lượt 2 (Popup 3 nút + Take Note tiến độ + Tạo Task phụ `[Tiếp tục]` + Sửa lỗi timeout popup, hoàn tất 05/12/2026 13:25):**
+  - `scripts/complete_task.py`: Hỗ trợ trạng thái `partial` và tham số `--note`, `--next-task`, `--auto-fallback`; nhánh `completed` & `partial` tự động append bullet `[DD/MM HH:MM] Tiến độ: <note>` vào body Task Notion; nhánh `partial` chuyển Task gốc sang `Status = In Progress` và tạo Task phụ `[Tiếp tục] <next-task>` (`Not Started`, `Due = ngày mai`, `Priority = High`) kèm dedupe `similarity >= 0.85` trên các Task chưa `Done` có tiền tố `[Tiếp tục]`.
+  - `scripts/common.py` & `scripts/reminder_daemon.py`: Hộp thoại Mac nâng lên 3 nút (`Chưa xong - Xếp bù`, `Xong 1 phần`, `Đã xong`) + popup nhập ghi chú tiến độ (`Tiến độ | Việc còn lại`); bắt chính xác cả `gave up:true` lẫn `returncode != 0` (Esc/đóng) → chuyển `In Progress` (`auto_fallback = True`, giữ `resolved = False`) để điện thoại vẫn ghi đè được mà không sinh task rác.
+  - `scripts/ntfy_listener.py`: Hỗ trợ nút thứ 3 `Xong 1 phần` (`action=partial`), cho phép điện thoại ghi đè khi `resolved == False`, lưu `pending_note` (hạn 15 phút) và tự động tách tin nhắn text `Tiến độ | Việc còn lại` trên `<NTFY_TOPIC>-reply` để ghi note + tạo Task phụ; chống lặp lại message ID khi reconnect stream. Đã restart cả 2 daemon `launchd`.
+- **Bản vá Lượt 1 (Chống quét & gửi thông báo rạng sáng 01:00–04:00, hoàn tất 04/12/2026 20:41):**
+  - `scripts/calendar_source.py`: Bỏ qua toàn bộ sự kiện cả ngày (`All-day` / `VALUE=DATE` / chỉ có `date`) cho cả backend `.ics` (đơn & lặp) và `gcalendar` CLI; chuẩn hóa mọi `dtstart`/`dtend` từ UTC hoặc múi giờ khác sang `Asia/Ho_Chi_Minh` (`+07:00`).
+  - `scripts/common.py`, `scripts/run_scheduler.py`, `scripts/reminder_daemon.py`: Thêm khóa khung giờ hoạt động `07:30–23:30` (`Asia/Ho_Chi_Minh`) — ngoài khung giờ chỉ ghi 1 dòng log ngắn rồi thoát sớm (`rc=0`), không gọi `notify()` hay `ntfy_publish()`; chặn tuyệt đối thông báo rỗng và tắt đẩy lỗi nguồn lịch (`calerr`) sang `ntfy`.
+- **Đóng gói v1.0 hoàn tất:** Toàn bộ tài liệu kiến trúc & vận hành đã ghi tại `README.md`; quyền tệp chuẩn hóa (`chmod 600 .env`, `+x` cho toàn bộ CLI script trong `scripts/`, đã dọn tệp tạm & khóa test trong `logs/state.json`).
+- **2 dịch vụ nền `launchd` đang hoạt động ổn định trên macOS:**
+  1. `com.huyhoang.workstudy` (`~/Library/LaunchAgents/com.huyhoang.workstudy.plist`): chạy `scripts/run_scheduler.py` mỗi 15 phút (`900s`) và chốt sổ cuối ngày lúc `22:45` → log `logs/scheduler.log`.
+  2. `com.huyhoang.ntfylistener` (`~/Library/LaunchAgents/com.huyhoang.ntfylistener.plist`, `KeepAlive = true`): chạy `scripts/ntfy_listener.py` giữ kết nối streaming `https://ntfy.sh/<NTFY_TOPIC>-reply/json`, tự động reconnect có backoff & lưu con trỏ `ntfy_last_id` → log `logs/ntfy_listener.log`.
+- **Đồng bộ thông báo 2 chiều `ntfy.sh` ↔ macOS (Đã kiểm chứng thực tế End-to-End):**
+  - Nhắc lịch 30'/15' (`notify()`) và báo cáo đối soát `22:45` (`eod_reconcile.py`) gửi đồng thời ra banner macOS và điện thoại qua HTTP POST `https://ntfy.sh/<NTFY_TOPIC>` (header `Title`/`Actions` mã hóa chuẩn RFC 2047 UTF-8 Base64).
+  - Sau block `[P1]` 5 phút: lưu metadata vào `logs/state.json` (`asks`), đẩy đồng thời 2 nút tương tác (`Đã xong` / `Chưa xong - Xếp bù`) ra điện thoại và hộp thoại `System Events` trên Mac (chống ghi đè nếu đã bấm từ điện thoại). Đã xác nhận bấm nút thật từ điện thoại (`16:56:11`) phản hồi về Mac và gửi trả thông báo xác nhận thành công.
+- **Kết nối 3 lịch Google Calendar (`acexd2005@gmail.com`):** Đọc ổn định `Odd` (`Habit`), `School` (`School`), `Work space` (`Workspace`) qua `ICS_URL_*` (`0 lỗi nguồn`). Đã xác nhận thực tế cả hộp thoại hậu kiểm `[P1]` (`16:18`) và banner nhắc `30'` (`16:34`) trên macOS.
+- **Kết nối Notion (`Huy Hoàng's Space` — `General space`):**
+  - Đã đồng bộ lộ trình ôn thi PTIT tháng 12/2026 (`School`), lịch giảng dạy & thực tập (`Workspace`), thói quen (`Habit Tracker`) và bảng nhịp sinh học tuần.
+  - Đã rotate `NOTION_TOKEN` mới an toàn qua `scripts/set_token.py` (`chmod 600 .env`).
+  - Đã tích hợp **Dedupe Task quá hạn** (`similarity >= 0.85` trên các Task chưa `Done` có tiền tố `[Quá hạn - Cần xếp bù]`): chỉ cập nhật `Due = hôm nay` & `Priority = High` nếu đã tồn tại, tránh sinh dòng trùng.
+
+## 2. Bản đồ file & Script vận hành (v1.4)
+- **Git Repository:** `https://github.com/acexd2005-droid/management-scheduler-agent.git` (nhánh `main`, đã loại trừ `.env`, `.venv/`, `logs/`, tệp rời qua `.gitignore` và cung cấp `.env.example`).
+- `README.md`, `GEMINI.md`, `PROJECT_MEMORY.md`, `config.json`, `.env` (`chmod 600`), `.env.example`.
+- `.agent/skills/strict-subtask-testing/SKILL.md`: Skill kiểm soát chất lượng lập trình bắt buộc (chia nhỏ subtask, viết & khóa test độc lập bằng SHA-256, cấm tự sửa test, cổng kiểm duyệt output 100% PASS).
+- `tests/test_notion_upsert_and_eod.py`: Bộ 13 unit test độc lập cho Upsert Notion Tasks DB, Project Relation & EOD Reconcile.
+- `tests/test_eod_sliding_window.py`: Bộ 12 unit test độc lập cho quy tắc lọc & phân tầng Cửa sổ trượt (`<= 5 ngày` trước thi) trong `eod_reconcile.py`.
+- `scripts/common.py`: Quản lý state có `fcntl` lock (`logs/state.json`), fuzzy match, `notify()` (macOS + ntfy), `ntfy_publish()` (RFC 2047), `send_ask_ntfy()`.
+- `scripts/calendar_source.py`: Đọc sự kiện từ 3 lịch Google (`ics` cho daemon nền / `gcalendar` CLI cho phiên Agent).
+- `scripts/complete_task.py`: Cập nhật `completed` / `overdue` lên Notion (có dedupe `[Quá hạn - Cần xếp bù]`) & ghi `logs/completions.jsonl`.
+- `scripts/reminder_daemon.py`: Nhắc trước 30'/15' & hậu kiểm `[P1]` +5p song song trên Mac + điện thoại.
+- `scripts/ntfy_listener.py`: Daemon streaming nhận nút bấm từ `<NTFY_TOPIC>-reply/json`, gọi `complete_task.py` và gửi thông báo xác nhận.
+- `scripts/eod_reconcile.py`: Đối soát `22:45`, gợi ý slot bù 48h (tránh ca dạy cố định `[P3]` & đá bóng Thứ 6 `21:00–23:00`), xuất `logs/eod_report_<YYYY-MM-DD>.md` & đẩy tóm tắt qua `ntfy`.
+- `scripts/run_scheduler.py`: Điểm vào điều phối cho `com.huyhoang.workstudy`.
+- `scripts/set_token.py` & `scripts/test_dedupe.py`: Quản lý `NOTION_TOKEN` ẩn và unit test dedupe.
+
+## 3. Việc vận hành thường nhật & Trạng thái đối soát gần nhất
+- **Đối soát thử Cửa sổ trượt gần nhất (`07/12/2026 10:15`, `--dry-run --no-dialog`):**
+  - **Tầng 1 (`active_window`, `<= 5 ngày`):** **6 việc** (`3` việc `SKD1108` thi `08/12` + `3` việc `INT14135` thi `10/12`) — được phân bổ trọn vẹn slot trống 48h tới.
+  - **Tầng 2 (`backlog_deferred`, `> 5 ngày` / `[P3]`):** **7 việc** (`2` việc `QLDL Tài chính` thi `25/12` + `5` việc `[P3] Soạn giáo trình...`) — đưa vào bảng *Dự phòng* cuối báo cáo.
+  - **Đã bỏ qua (`ignored`):** **1 thẻ** (`Nghỉ phép thi cuối kỳ`).
+  - **Chờ xác nhận (`pending_check`):** **1 việc** (`[School] [P1 - SKD1108] Định dạng chuẩn Word (<=40 trang), Trang bìa & Mục lục tự động`).
+- **Quy trình hàng ngày:**
+  1. Theo dõi báo cáo đối soát cuối ngày tự động lúc `22:45` trên điện thoại (`ntfy`) và `logs/eod_report_<YYYY-MM-DD>.md`.
+  2. Sử dụng lệnh chat nhanh với Agent: `"xong [tên việc]"` hoặc `"check-in cuối ngày"` (theo `GEMINI.md`).
+
+## 4. Roadmap tiếp theo (v2.1)
+1. *(Đã hoàn thành ở v1.2)* Popup 3 nút & luồng Take Note tiến độ + tự động sinh Task phụ `[Tiếp tục]` trên cả macOS và `ntfy`.
+2. **Xác nhận 1-chạm để ghi lịch bù lên Google Calendar:**
+   - Từ danh sách khung giờ bù gợi ý lúc `22:45`, cho phép bấm xác nhận để tự động tạo sự kiện `[Bù]` lên Google Calendar (vẫn giữ nguyên tắc chỉ ghi lịch sau khi người dùng xác nhận).
