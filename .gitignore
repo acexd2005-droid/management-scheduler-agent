@@ -3,6 +3,9 @@
 !.env.example
 .venv/
 logs/
+backups/
+data/
+secrets/
 __pycache__/
 *.py[cod]
 .pytest_cache/
@@ -13,4 +16,3 @@ __pycache__/
 *.jpeg
 *.png
 *.pdf
-

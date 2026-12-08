@@ -11,6 +11,8 @@ sys.path.insert(0, os.path.dirname(__file__))
 from notion_client import Client  # noqa: E402
 
 from calendar_source import get_events  # noqa: E402
+import channels  # noqa: E402
+from channels.base import MsgKind, OutMessage  # noqa: E402
 from common import (CONFIG, LOGS, ROOT, TZ, ask_completion_note, ask_partial_input, ask_task_status,  # noqa: E402
                     get_logger, is_event_resolved, load_state, notify, now, ntfy_publish,
                     parse_progress_input, run_complete_task, save_state, similarity, state_lock)
@@ -522,7 +524,9 @@ def main(argv=None):
 
     # 1) rà pending_check bằng hộp thoại 3 nút
     st = load_state()
-    if not a.no_dialog and not a.dry_run:
+    ch_cfg = CONFIG.get("channels", {})
+    show_mac_dialog = (not a.no_dialog) and (not a.dry_run) and bool(ch_cfg.get("mac_dialog", True))
+    if show_mac_dialog:
         for p in [
             p for p in st.get("pending", [])
             if p.get("status") == "pending_check" and not is_event_resolved(st, p.get("event_key"))
@@ -601,11 +605,17 @@ def main(argv=None):
             push_lines.append(f"❓ Chưa xác nhận: [{p['category']}] {p['title']}")
         if not has_any:
             push_lines.append("🎉 Không có việc tồn đọng hôm nay.")
-        ntfy_publish(
-            f"📋 Đối soát cuối ngày ({t:%d/%m})",
-            "\n".join(push_lines),
-            priority=4 if urgent_pending else 3,
-            tags=["clipboard"],
+        channels.dispatch(
+            OutMessage(
+                kind=MsgKind.EOD_REPORT,
+                channel_key="eod",
+                title=f"📋 Đối soát cuối ngày ({t:%d/%m})",
+                body="\n".join(push_lines),
+                priority=4 if urgent_pending else 3,
+                tags=["clipboard"],
+                dedupe_key=f"eod|{today}",
+                meta={"date": today},
+            )
         )
     with state_lock():
         cur = load_state()

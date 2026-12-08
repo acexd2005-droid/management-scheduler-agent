@@ -71,5 +71,37 @@
     {"name": "Dạy Anh Tuấn 1:1", "weekday": 5, "start": "18:30", "end": "19:15"},
     {"name": "Dạy Thuỳ Dương 1:1", "weekday": 6, "start": "13:00", "end": "14:00"},
     {"name": "Dạy TOEIC 500", "weekday": 6, "start": "20:00", "end": "21:30"}
-  ]
+  ],
+  "channels": {
+    "primary": "ntfy",
+    "mirror_ntfy": false,
+    "heartbeat_timeout_sec": 180,
+    "mac_dialog": true
+  },
+  "discord": {
+    "channel_names": {
+      "reminders": "nhắc-lịch",
+      "followup": "hậu-kiểm",
+      "makeup": "xếp-bù",
+      "eod": "chốt-sổ",
+      "assistant": "trợ-lý"
+    },
+    "outbox_poll_seconds": 5
+  },
+  "makeup": {
+    "calendar_id": "",
+    "calendar_name": "Bù",
+    "proposal_count": 3,
+    "proposal_horizon_hours": 72,
+    "min_block_minutes": 25,
+    "max_block_minutes": 90,
+    "max_attempts": 3,
+    "weights": {
+      "exam_urgency": 3.0,
+      "priority": 2.0,
+      "overdue_days": 1.0,
+      "length_penalty": 0.5
+    },
+    "event_prefix": "[Bù]"
+  }
 }

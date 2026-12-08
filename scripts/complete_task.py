@@ -18,6 +18,7 @@ import uuid
 sys.path.insert(0, os.path.dirname(__file__))
 from notion_client import Client  # noqa: E402
 
+from changes_log import extract_before_props, log_change  # noqa: E402
 from common import (CONFIG, LOGS, get_logger, load_state, now, save_state,  # noqa: E402
                     similarity, state_lock)
 
@@ -253,6 +254,14 @@ def mark_state(title, category, status, minutes, key, ts, auto_fallback=False):
     return True
 
 
+def _record_notion_change(notion, op: str, page_id: str | None, existing_row: dict | None, after_props: dict):
+    """Chỉ ghi vào logs/changes.jsonl khi gọi Notion Client thật (tránh ghi dữ liệu giả từ unit test mock)."""
+    if not page_id or not isinstance(notion, Client):
+        return
+    before = extract_before_props(existing_row, after_props) if op == "update" else {}
+    log_change("notion", op, page_id, before=before, after=after_props)
+
+
 def complete(notion, title, category, ts_iso, ts_short, ts_human, dry, note=""):
     done_in = None
     note = (note or "").strip()
@@ -276,6 +285,7 @@ def complete(notion, title, category, ts_iso, ts_short, ts_human, dry, note=""):
             )
             if not dry:
                 notion.pages.update(page_id=row["id"], properties=props)
+                _record_notion_change(notion, "update", row["id"], row, props)
                 if note:
                     append_progress_note(notion, row["id"], ts_short, note)
         else:
@@ -295,6 +305,8 @@ def complete(notion, title, category, ts_iso, ts_short, ts_human, dry, note=""):
                     parent={"type": "data_source_id", "data_source_id": ds},
                     properties=props,
                 )
+                if created and created.get("id"):
+                    _record_notion_change(notion, "create", created["id"], None, props)
                 if note and created and created.get("id"):
                     append_progress_note(notion, created["id"], ts_short, note)
         return done_in
@@ -309,7 +321,9 @@ def complete(notion, title, category, ts_iso, ts_short, ts_human, dry, note=""):
         if cand and cand[0][0] >= MATCH_MIN:
             done_in = f"Habit Tracker hôm nay: tick '{cand[0][1]}'{note_suffix}"
             if not dry:
-                notion.pages.update(page_id=rows[0]["id"], properties={cand[0][1]: {"checkbox": True}})
+                h_props = {cand[0][1]: {"checkbox": True}}
+                notion.pages.update(page_id=rows[0]["id"], properties=h_props)
+                _record_notion_change(notion, "update", rows[0]["id"], rows[0], h_props)
                 if note:
                     append_progress_note(notion, rows[0]["id"], ts_short, note)
     if not done_in:
@@ -365,6 +379,7 @@ def mark_partial(notion, title, category, ts_short, dry, note="", next_task="", 
             parts.append(f"Tasks DB '{rname}' (khớp {score:.2f}) → Status=In Progress{proj_suffix}")
             if not dry:
                 notion.pages.update(page_id=row["id"], properties=props)
+                _record_notion_change(notion, "update", row["id"], row, props)
                 if note:
                     append_progress_note(notion, row["id"], ts_short, note)
         else:
@@ -380,6 +395,8 @@ def mark_partial(notion, title, category, ts_short, dry, note="", next_task="", 
                     parent={"type": "data_source_id", "data_source_id": ds},
                     properties=props,
                 )
+                if created and created.get("id"):
+                    _record_notion_change(notion, "create", created["id"], None, props)
                 if note and created and created.get("id"):
                     append_progress_note(notion, created["id"], ts_short, note)
         if note:
@@ -401,6 +418,7 @@ def mark_partial(notion, title, category, ts_short, dry, note="", next_task="", 
                 )
                 if not dry:
                     notion.pages.update(page_id=existing["id"], properties=sub_props)
+                    _record_notion_change(notion, "update", existing["id"], existing, sub_props)
             else:
                 new_name = f"{CONTINUE_PREFIX} {clean_next}"
                 sub_props = {
@@ -413,10 +431,12 @@ def mark_partial(notion, title, category, ts_short, dry, note="", next_task="", 
                 sub_proj_suffix = f", Project='{s_pname}'" if sub_linked else ""
                 parts.append(f"tạo Task phụ '{new_name}' (Not Started, Due={tomorrow}, Priority=High{sub_proj_suffix})")
                 if not dry:
-                    notion.pages.create(
+                    sub_created = notion.pages.create(
                         parent={"type": "data_source_id", "data_source_id": ds},
                         properties=sub_props,
                     )
+                    if sub_created and sub_created.get("id"):
+                        _record_notion_change(notion, "create", sub_created["id"], None, sub_props)
     else:
         parts.append(f"ghi nhận tiến độ trên trang {category}")
         if note:
@@ -463,6 +483,7 @@ def mark_overdue(notion, title, category, minutes, ts_human, dry, ts_short="", n
             )
             if not dry:
                 notion.pages.update(page_id=existing["id"], properties=props)
+                _record_notion_change(notion, "update", existing["id"], existing, props)
                 if note:
                     append_progress_note(notion, existing["id"], short_ts, note)
         else:
@@ -484,6 +505,8 @@ def mark_overdue(notion, title, category, minutes, ts_human, dry, ts_short="", n
                     parent={"type": "data_source_id", "data_source_id": ds},
                     properties=props,
                 )
+                if created and created.get("id"):
+                    _record_notion_change(notion, "create", created["id"], None, props)
                 if note and created and created.get("id"):
                     append_progress_note(notion, created["id"], short_ts, note)
         return text + task_note

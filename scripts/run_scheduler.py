@@ -33,6 +33,7 @@ def run(script, extra_args=None):
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--now", help="giả lập thời điểm hiện tại (ISO)")
+    ap.add_argument("--dry-run", action="store_true", help="chạy thử không ghi state/Notion/thông báo")
     a = ap.parse_args(argv)
 
     t = _local_now(a.now)
@@ -41,6 +42,8 @@ def main(argv=None) -> int:
         return 0
 
     extra = ["--now", t.isoformat()] if a.now else []
+    if a.dry_run:
+        extra.append("--dry-run")
     run("reminder_daemon.py", extra)
     h, m = map(int, CONFIG["eod"]["time"].split(":"))
     after_eod = (t.hour, t.minute) >= (h, m)
