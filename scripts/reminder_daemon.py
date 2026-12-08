@@ -13,6 +13,8 @@ from datetime import datetime, timedelta
 
 sys.path.insert(0, os.path.dirname(__file__))
 from calendar_source import get_events  # noqa: E402
+import channels  # noqa: E402
+from channels.base import MsgKind, OutMessage  # noqa: E402
 from common import (CONFIG, LOGS, TZ, ask_completion_note, ask_partial_input, ask_task_status,  # noqa: E402
                     get_logger, is_active_hours, is_event_resolved, load_state, notify, now,
                     parse_progress_input, run_complete_task, save_state, send_ask_ntfy, state_lock)
@@ -45,7 +47,27 @@ def handle_notifications(events, t, st, dry):
         msg = f"{hhmm(ev.start)}–{hhmm(ev.end)} • {title}"
         log.info("Nhắc %s' [%s] %s", label, ev.cal, msg)
         if not dry and msg.strip():
-            notify(f"⏰ Còn ~{int(mins)} phút • {ev.cal}", msg)
+            rem_title = f"⏰ Còn ~{int(mins)} phút • {ev.cal}"
+            notify(rem_title, msg, push=False)
+            channels.dispatch(
+                OutMessage(
+                    kind=MsgKind.REMINDER,
+                    channel_key="reminders",
+                    title=rem_title,
+                    body=msg,
+                    priority=3,
+                    dedupe_key=f"rem|{ev.key}|{label}",
+                    meta={
+                        "event_key": ev.key,
+                        "cal": ev.cal,
+                        "category": ev.category,
+                        "title": title,
+                        "start_hm": hhmm(ev.start),
+                        "end_hm": hhmm(ev.end),
+                        "mins_before": int(mins),
+                    },
+                )
+            )
             sent += 1
         for m in mark:
             st["notified"][m] = t.isoformat()
@@ -101,9 +123,29 @@ def handle_followups(events, t, st, dry):
             ev_rec.setdefault("resolved", False)
             ev_rec.setdefault("auto_fallback", False)
             save_state(cur)
-        # Đẩy thông báo 3 nút ra điện thoại ngay lập tức trước khi chờ hộp thoại macOS (60s)
-        send_ask_ntfy(ev.key, title, ev.category, ev.minutes)
+        # Đẩy thông báo 3 nút ra kênh chính (Discord outbox / ntfy) ngay trước khi chờ hộp thoại macOS (60s)
+        channels.dispatch(
+            OutMessage(
+                kind=MsgKind.ASK,
+                channel_key="followup",
+                title=title,
+                body=f"{title}   ({hhmm(ev.start)}–{hhmm(ev.end)}, {ev.minutes} phút)\nBạn đã hoàn thành chưa?",
+                priority=4,
+                dedupe_key=f"ask|{ev.key}",
+                meta={
+                    "event_key": ev.key,
+                    "title": title,
+                    "category": ev.category,
+                    "minutes": ev.minutes,
+                    "start_hm": hhmm(ev.start),
+                    "end_hm": hhmm(ev.end),
+                },
+            )
+        )
         asked += 1
+        if not CONFIG.get("channels", {}).get("mac_dialog", True):
+            st.update(load_state())
+            continue
         choice = ask_task_status(title)
 
         with state_lock():
