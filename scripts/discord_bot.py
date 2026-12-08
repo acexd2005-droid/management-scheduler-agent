@@ -16,6 +16,7 @@ import channels  # noqa: E402
 from channels.base import OutMessage  # noqa: E402
 import common  # noqa: E402
 import discord_views  # noqa: E402
+import eod_discord  # noqa: E402
 import store  # noqa: E402
 
 log = common.get_logger("discord_bot")
@@ -81,6 +82,13 @@ async def deliver_outbox_batch(
                 else:
                     embed, view = discord_views.build_proposal_embed_and_view(prop_meta, db_path=db_path)
                 sent_msg = await ch.send(embed=embed, view=view)
+            elif kind == "eod_report" and (payload.get("meta") or {}).get("eod_bundle"):
+                target = await eod_discord.deliver_interactive_eod(
+                    ch,
+                    payload["meta"]["eod_bundle"],
+                    db_path=db_path,
+                )
+                sent_msg = target
             else:
                 embed = discord_views.build_reminder_embed(payload)
                 sent_msg = await ch.send(embed=embed)
@@ -116,6 +124,8 @@ class SchedulerDiscordBot(commands.Bot):
             discord_views.MakeupPickDynamicButton,
             discord_views.MakeupActionDynamicButton,
             discord_views.EscalationDynamicButton,
+            eod_discord.EodAllDynamicButton,
+            eod_discord.EodConfirmDynamicButton,
         )
         self._register_slash_commands()
         self.heartbeat_loop.start()

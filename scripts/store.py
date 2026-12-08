@@ -61,9 +61,18 @@ CREATE TABLE IF NOT EXISTS proposals (
 CREATE INDEX IF NOT EXISTS idx_proposals_status_exp ON proposals(status, expires_at);
 """
 
+SCHEMA_V3_SQL = """
+CREATE TABLE IF NOT EXISTS eod_threads (
+  day_iso    TEXT PRIMARY KEY,
+  thread_id  TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+"""
+
 MIGRATIONS: list[tuple[int, str]] = [
     (1, SCHEMA_V1_SQL),
     (2, SCHEMA_V2_SQL),
+    (3, SCHEMA_V3_SQL),
 ]
 
 
@@ -424,3 +433,32 @@ def list_active_proposed_slots(
             for s_raw, e_raw in opt:
                 spans.append((datetime.fromisoformat(s_raw), datetime.fromisoformat(e_raw)))
     return spans
+
+
+def get_eod_thread(day_iso: str, db_path: Path | str | None = None) -> str | None:
+    p = _ensure_ready(db_path)
+    init_db(p)
+    with _connect(p) as conn:
+        row = conn.execute("SELECT thread_id FROM eod_threads WHERE day_iso = ?;", (day_iso,)).fetchone()
+    return str(row["thread_id"]) if row and row["thread_id"] else None
+
+
+def save_eod_thread(day_iso: str, thread_id: str, db_path: Path | str | None = None) -> None:
+    p = _ensure_ready(db_path)
+    init_db(p)
+    ts_iso = now().isoformat(timespec="seconds")
+    with _connect(p) as conn:
+        _begin_immediate(conn)
+        try:
+            conn.execute(
+                """
+                INSERT INTO eod_threads (day_iso, thread_id, created_at)
+                VALUES (?, ?, ?)
+                ON CONFLICT(day_iso) DO UPDATE SET thread_id = excluded.thread_id;
+                """,
+                (day_iso, str(thread_id), ts_iso),
+            )
+            conn.execute("COMMIT;")
+        except Exception:
+            conn.execute("ROLLBACK;")
+            raise

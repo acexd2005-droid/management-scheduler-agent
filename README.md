@@ -104,6 +104,7 @@ Management scheduler Agent /
 │   ├── actions.py               # Lớp nghiệp vụ hậu kiểm dùng chung (Discord / ntfy / Mac)
 │   ├── discord_bot.py           # Daemon Discord Bot (outbox loop 5s, heartbeat 30s, --dry-run)
 │   ├── discord_views.py         # Persistent Dynamic Button & Modal hậu kiểm [P1] (4 ô Xong 1 phần)
+│   ├── eod_discord.py           # Bảng điều khiển Chốt sổ 22:45 theo Thread & chốt hàng loạt 2 bước
 │   ├── migrate_notion_schema.py # Migration idempotent thêm 6 cột v2 vào Tasks DB (--dry-run)
 │   ├── gcal_auth.py             # OAuth Desktop 1 lần cho Google Calendar (scope calendar.events)
 │   ├── gcal_writer.py           # Ghi/xóa/FreeBusy sự kiện [Bù] (gắn nhãn created_by=msa-v2)

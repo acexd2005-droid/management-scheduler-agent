@@ -103,5 +103,9 @@
       "length_penalty": 0.5
     },
     "event_prefix": "[Bù]"
+  },
+  "morning_digest": {
+    "enabled": false,
+    "time": "07:45"
   }
 }

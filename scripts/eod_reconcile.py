@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Đối soát cuối ngày (22:45): rà pending_check, đọc trực tiếp Tasks DB quá hạn trên Notion, gợi ý giờ bù 48h."""
 import argparse
+from dataclasses import dataclass, field
 import os
 import re
 import sys
+from typing import Any
 import unicodedata
 from datetime import date, datetime, timedelta
 
@@ -471,6 +473,120 @@ def render_eod_report(
     return "\n".join(lines)
 
 
+@dataclass
+class EodData:
+    t: datetime
+    today: str
+    active_window: list[dict[str, Any]]
+    backlog_deferred: list[dict[str, Any]]
+    ignored_items: list[dict[str, Any]]
+    checks: list[dict[str, Any]]
+    suggestions: dict[str, tuple[list[tuple[datetime, datetime]], timedelta]]
+    free_slots_48h: list[tuple[datetime, datetime]] = field(default_factory=list)
+    errors: list[str] = field(default_factory=list)
+    completed_today_count: int = 0
+
+    @property
+    def total_needed_minutes_48h(self) -> int:
+        return sum(int(p.get("minutes") or E["default_makeup_minutes"]) for p in (self.active_window or []))
+
+    @property
+    def total_free_minutes_48h(self) -> int:
+        return sum(int((e - s).total_seconds() // 60) for s, e in (self.free_slots_48h or []))
+
+
+def _count_completed_today(st: dict[str, Any], today_iso: str) -> int:
+    cnt = 0
+    for ev in (st.get("events") or {}).values():
+        if ev.get("status") == "completed" and str(ev.get("updated") or "")[:10] == today_iso:
+            cnt += 1
+    return cnt
+
+
+def collect_eod_data(
+    t: datetime,
+    st: dict[str, Any] | None = None,
+    source: str | None = None,
+    notion: Any = None,
+) -> EodData:
+    """Thu thập toàn bộ dữ liệu đối soát cuối ngày (độc lập với tầng trình bày Markdown / Discord)."""
+    state_obj = st if st is not None else load_state()
+    today_iso = t.date().isoformat()
+    checks = [
+        p for p in state_obj.get("pending", [])
+        if p.get("status") == "pending_check" and not is_event_resolved(state_obj, p.get("event_key"))
+    ]
+    raw_overdue, notion_err = load_eod_overdue_items(today_iso, state_obj, notion=notion)
+    active_window, backlog_deferred, ignored_items = partition_overdue_tasks(raw_overdue, today_iso)
+
+    horizon = t + timedelta(hours=E["lookahead_hours"])
+    busy, errors = busy_intervals(t, horizon, source)
+    err_list = list(errors or [])
+    if notion_err:
+        err_list.append(notion_err)
+    slots = free_slots(t, horizon, busy)
+    sug = suggest(active_window, slots)
+
+    return EodData(
+        t=t,
+        today=today_iso,
+        active_window=active_window,
+        backlog_deferred=backlog_deferred,
+        ignored_items=ignored_items,
+        checks=checks,
+        suggestions=sug,
+        free_slots_48h=slots,
+        errors=err_list,
+        completed_today_count=_count_completed_today(state_obj, today_iso),
+    )
+
+
+def render_markdown(data: EodData) -> str:
+    return render_eod_report(
+        data.t,
+        data.active_window,
+        data.backlog_deferred,
+        data.suggestions,
+        data.checks,
+        errors=data.errors,
+        ignored_items=data.ignored_items,
+    )
+
+
+def to_discord_messages(data: EodData) -> dict[str, Any]:
+    """Chuyển EodData thành gói dữ liệu cấu trúc cho kênh #chốt-sổ (thread theo ngày)."""
+    batch_plan: list[dict[str, Any]] = []
+    tier1_entries: list[dict[str, Any]] = []
+    for item in data.active_window:
+        got, rest = data.suggestions.get(item["id"], ([], timedelta(0)))
+        ser_blocks = [[s.isoformat(), e.isoformat()] for s, e in got]
+        tier1_entries.append({
+            "task": item,
+            "blocks": ser_blocks,
+            "unscheduled_minutes": int(rest.total_seconds() // 60),
+        })
+        if ser_blocks:
+            batch_plan.append({"task": item, "blocks": ser_blocks})
+
+    return {
+        "thread_name": f"Chốt sổ {data.t:%d/%m}",
+        "date": data.today,
+        "overview": {
+            "tier1_count": len(data.active_window),
+            "tier2_count": len(data.backlog_deferred),
+            "pending_check_count": len(data.checks),
+            "completed_today_count": data.completed_today_count,
+            "needed_minutes_48h": data.total_needed_minutes_48h,
+            "free_minutes_48h": data.total_free_minutes_48h,
+            "errors": list(data.errors),
+        },
+        "pending_checks": list(data.checks),
+        "tier1_entries": tier1_entries,
+        "batch_plan": batch_plan,
+        "tier2_items": list(data.backlog_deferred),
+    }
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--no-dialog", action="store_true", help="không bật hộp thoại (dùng khi Agent chạy trong chat)")
@@ -506,33 +622,17 @@ def main(argv=None):
                 run_complete_task(p["title"], p["category"], "overdue", minutes=p.get("minutes"), key=p.get("event_key"))
         st = load_state()
 
-    checks = [
-        p for p in st.get("pending", [])
-        if p.get("status") == "pending_check" and not is_event_resolved(st, p.get("event_key"))
-    ]
-    raw_overdue, notion_err = load_eod_overdue_items(today, st)
-    active_window, backlog_deferred, ignored_items = partition_overdue_tasks(raw_overdue, today)
+    data = collect_eod_data(t, st=st, source=a.source)
+    active_window = data.active_window
+    backlog_deferred = data.backlog_deferred
+    checks = data.checks
+    sug = data.suggestions
+    errors = data.errors
     urgent_pending = active_window + checks
     has_any = bool(active_window or backlog_deferred or checks)
 
-    # 2) khoảng trống 48h — CHỈ phân bổ cho Tầng 1 (active_window)
-    horizon = t + timedelta(hours=E["lookahead_hours"])
-    busy, errors = busy_intervals(t, horizon, a.source)
-    if notion_err:
-        errors = list(errors) + [notion_err]
-    slots = free_slots(t, horizon, busy)
-    sug = suggest(active_window, slots)
-
     # 3) báo cáo
-    report = render_eod_report(
-        t,
-        active_window,
-        backlog_deferred,
-        sug,
-        checks,
-        errors=errors,
-        ignored_items=ignored_items,
-    )
+    report = render_markdown(data)
 
     if a.dry_run:
         print(report + "\n\n[DRY-RUN]")
@@ -573,8 +673,8 @@ def main(argv=None):
                 body="\n".join(push_lines),
                 priority=4 if urgent_pending else 3,
                 tags=["clipboard"],
-                dedupe_key=f"eod|{today}",
-                meta={"date": today},
+                dedupe_key=f"eod|{today}" if not a.force else None,
+                meta={"date": today, "eod_bundle": to_discord_messages(data)},
             )
         )
     with state_lock():
