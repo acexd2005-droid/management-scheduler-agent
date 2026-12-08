@@ -332,6 +332,8 @@ def run_complete_task(
     next_task: str | None = None,
     auto_fallback: bool = False,
     dry_run: bool = False,
+    remaining_minutes: int | None = None,
+    deadline: str | None = None,
 ):
     cmd = [PYTHON, str(ROOT / "scripts" / "complete_task.py"), title, category, status]
     if minutes:
@@ -342,6 +344,10 @@ def run_complete_task(
         cmd += ["--note", note.strip()]
     if next_task and next_task.strip():
         cmd += ["--next-task", next_task.strip()]
+    if remaining_minutes is not None:
+        cmd += ["--remaining-minutes", str(int(remaining_minutes))]
+    if deadline and str(deadline).strip():
+        cmd += ["--deadline", str(deadline).strip()]
     if auto_fallback:
         cmd += ["--auto-fallback"]
     if dry_run:

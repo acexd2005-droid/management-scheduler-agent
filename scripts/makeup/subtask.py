@@ -208,6 +208,8 @@ def create_or_update_child(
         open_rows = ct.query_all(notion, ds, filter={"property": "Status", "status": {"does_not_equal": "Done"}})
         best_child, best_score = None, 0.0
         for cand in open_rows:
+            if row and cand.get("id") == row.get("id"):
+                continue
             cprops = cand.get("properties") or {}
             cname = ct.plain((cprops.get(title_col) or cprops.get("Task name") or {}).get("title"))
             if not cname.startswith(ct.CONTINUE_PREFIX):
