@@ -20,6 +20,8 @@ class Event:
     title: str
     start: datetime
     end: datetime
+    makeup_page_id: str | None = None
+    gcal_event_id: str | None = None
 
     @property
     def minutes(self) -> int:

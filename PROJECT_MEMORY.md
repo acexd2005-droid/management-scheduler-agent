@@ -1,6 +1,12 @@
-# Project Memory — Management Scheduler Agent (v2-dev Phase 2 — Cập nhật: 08/12/2026 14:00)
+# Project Memory — Management Scheduler Agent (v2-dev Phase 3 — Cập nhật: 08/12/2026 16:08)
 
-## 1. Trạng thái hệ thống hiện tại (v2-dev Phase 2 Code Done • Chờ Live Test & Duyệt Migrate Schema • `channels.primary = "ntfy"`)
+## 1. Trạng thái hệ thống hiện tại (v2-dev Phase 3 Code Done • Chờ Live Test / OAuth GCal • `channels.primary = "ntfy"`)
+- **v2 Phase 3 — Bộ máy Xếp bù + Ghi Google Calendar `[Bù]` Khép kín (code & mock tests hoàn tất 08/12/2026 16:08, tag `v2-phase-3-done`, trạng thái live test: *chờ người dùng*):**
+  - `scripts/makeup/scoring.py`: Hàm thuần tính điểm ưu tiên (`exam_urgency`, `priority`, `overdue_days`, `length_penalty`), giữ phân tầng Tầng 1 / Tầng 2, sắp xếp ổn định.
+  - `scripts/makeup/slots.py`: Tách `busy_intervals` / `free_slots` dùng chung với `eod_reconcile.py`, `propose()` tránh `fixed_blocks` + buffer 10p, chia khối khi `> 90p`, chống tranh chấp khung `Proposed` của task khác (bảng SQLite `proposals` schema v2).
+  - `scripts/gcal_auth.py`, `scripts/gcal_writer.py`, `scripts/cleanup_makeup_events.py`: Scope tối thiểu `calendar.events`, nhãn `created_by = "msa-v2"`, kiểm tra lại `is_slot_free` trước khi tạo, tự động `delete_event` rollback nếu ghi Notion lỗi.
+  - `scripts/makeup/engine.py`, `discord_views.py`, `discord_bot.py` (`/xepbu`), `docs/SETUP_GOOGLE.md`, `docs/LIVE_TEST_phase3.md`: Nút `mk:pick`/`mk:more`/`mk:later`/`mk:skip`/`mk:cancel`, khép vòng sự kiện `[Bù]` cập nhật thẳng task con theo `page_id` (gợi ý đánh dấu gốc `Done`), cảnh báo escalation `esc:*` khi `attempts >= 3`.
+  - `tests/test_phase3_makeup_engine.py`: 12 unit test mới → tổng **73/73 PASS** (`SHA-256: 23c9bcedf4936c5d2ea473368dcce4c6251c1261e4d342b5027e24d3e2cf2037`).
 - **v2 Phase 2 — "Xong 1 phần" → Modal 4 ô → Task con Notion & Hàng đợi Bù (code & mock tests hoàn tất 08/12/2026 14:00, tag `v2-phase-2-done`, trạng thái live test / migrate schema thật: *chờ người dùng*):**
   - `scripts/migrate_notion_schema.py`: Thêm 6 cột v2 (`Parent`, `Remaining (min)`, `Makeup status`, `Makeup attempts`, `Makeup slot`, `GCal event ID`) vào `School_Tasks` & `Workspace_Tasks` — idempotent, chỉ thêm cột, lưu backup `backups/notion_schema_<ts>.json` và `changes.jsonl`. Đã chạy `--dry-run` thành công (xác nhận cả 2 DB sẽ thêm đúng 6 cột, chưa ghi thật lên Notion theo D7).
   - `scripts/makeup/subtask.py` & `scripts/complete_task.py`: `parse_minutes()` (`10–480`, hỗ trợ `1h`, `1h30`, `90p`, `90'`), `resolve_deadline()` (`dd/mm`, `EXAM_DATES`, hoặc `+2 ngày`), `create_or_update_child()` giới hạn độ sâu 1 tầng (`Parent` trỏ về gốc đầu tiên), không mở lại task `Done`/`Skipped`, kế thừa `Project`, schema-aware an toàn cả trước và sau khi migrate Notion, thêm `--remaining-minutes` & `--deadline`.
@@ -83,6 +89,6 @@
 1. **Phase 0 (Hoàn tất — `v2-phase-0-done`):** SQLite store, lớp Channel (`ntfy` + `discord_outbox`), `config.json`, `rollback.sh`, `undo_changes.py`, `precommit_check.sh`.
 2. **Phase 1 (Code & Mock Tests PASS — `v2-phase-1-done`, chờ Live Test điện thoại):** Discord bot (`discord.py` 2.x), persistent views 3 nút hậu kiểm `[P1]`, `scripts/actions.py`, `launchd/com.huyhoang.discordbot.plist`, `docs/SETUP_DISCORD.md` & `docs/LIVE_TEST_phase1.md`.
 3. **Phase 2 (Code & Mock Tests PASS — `v2-phase-2-done`, chờ duyệt migrate schema & Live Test):** Modal "Xong 1 phần" 4 ô (`parse_minutes`), `migrate_notion_schema.py` (`--dry-run`), tạo task con có cấu trúc (`scripts/makeup/subtask.py`).
-4. **Phase 3 (Đang triển khai tiếp):** Bộ máy xếp bù (`scoring.py`, `slots.py`) + ghi/xóa sự kiện `[Bù]` Google Calendar sau khi bấm xác nhận + `cleanup_makeup_events.py`.
-5. **Phase 4:** Chốt sổ `22:45` tương tác theo thread ngày trên Discord (`#chốt-sổ`).
+4. **Phase 3 (Code & Mock Tests PASS — `v2-phase-3-done`, chờ OAuth GCal & Live Test):** Bộ máy xếp bù (`scoring.py`, `slots.py`) + ghi/xóa sự kiện `[Bù]` Google Calendar sau khi bấm xác nhận + `cleanup_makeup_events.py`.
+5. **Phase 4 (Đang triển khai tiếp):** Chốt sổ `22:45` tương tác theo thread ngày trên Discord (`#chốt-sổ`).
 6. **Phase 5:** Lớp LLM hội thoại tiếng Việt tự nhiên ở `#trợ-lý` (luôn có nút xác nhận trước khi ghi).
